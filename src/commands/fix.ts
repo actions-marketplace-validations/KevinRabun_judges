@@ -16,35 +16,10 @@ import { resolve, extname } from "path";
 import { evaluateWithTribunal, evaluateWithJudge } from "../evaluators/index.js";
 import { getJudge } from "../judges/index.js";
 import type { Finding, Patch } from "../types.js";
-
-// ─── Language Detection (shared with cli.ts) ────────────────────────────────
-
-const EXT_TO_LANG: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".mjs": "javascript",
-  ".cjs": "javascript",
-  ".py": "python",
-  ".rs": "rust",
-  ".go": "go",
-  ".java": "java",
-  ".cs": "csharp",
-  ".cpp": "cpp",
-  ".cc": "cpp",
-  ".cxx": "cpp",
-  ".h": "c",
-  ".hpp": "cpp",
-  ".ps1": "powershell",
-  ".psm1": "powershell",
-};
+import { detectLanguageFromPath } from "../ext-to-lang.js";
 
 function detectLanguage(filePath: string): string {
-  const base = filePath.toLowerCase();
-  if (base.endsWith("dockerfile") || base.includes("dockerfile.")) return "dockerfile";
-  const ext = extname(base);
-  return EXT_TO_LANG[ext] || "typescript";
+  return detectLanguageFromPath(filePath) ?? "typescript";
 }
 
 // ─── Patch Application Engine ───────────────────────────────────────────────
@@ -171,6 +146,43 @@ export function applyPatches(
   return { result: lines.join("\n"), applied, skipped, overlapped };
 }
 
+/**
+ * Generate a unified diff for a single patch candidate. Useful for git apply fallback.
+ */
+export function toUnifiedDiff(filePath: string, patch: Patch): string {
+  const header = `--- a/${filePath}\n+++ b/${filePath}`;
+  const hunkHeader = `@@ -${patch.startLine},${patch.endLine - patch.startLine + 1} +${patch.startLine},${patch.endLine - patch.startLine + 1} @@`;
+  const oldLines = patch.oldText.split(/\r?\n/).map((l) => `-${l}`);
+  const newLines = patch.newText.split(/\r?\n/).map((l) => `+${l}`);
+  return [header, hunkHeader, ...oldLines, ...newLines].join("\n") + "\n";
+}
+
+/**
+ * Try to apply a patch via `git apply` (with 3-way merge) as a fallback when direct text replacement fails.
+ */
+export function tryGitApply(filePath: string, patch: Patch): boolean {
+  try {
+    const diff = toUnifiedDiff(filePath, patch);
+    const { execFileSync } = require("node:child_process");
+    const { tmpdir } = require("node:os");
+    const { writeFileSync, unlinkSync } = require("node:fs");
+    const tmp = require("node:path").join(tmpdir(), `.judges-patch-${Date.now()}.diff`);
+    writeFileSync(tmp, diff, "utf-8");
+    try {
+      execFileSync("git", ["apply", "--3way", "--reject", tmp], { stdio: "ignore" });
+      return true;
+    } finally {
+      try {
+        unlinkSync(tmp);
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    return false;
+  }
+}
+
 // ─── Multi-File Patch Coordination ──────────────────────────────────────────
 
 /** A group of patches scoped to a single file within a cross-file fix set. */
@@ -234,7 +246,7 @@ export function collectPatchSet(findings: Finding[], defaultPath: string, fileMa
  */
 export function applyPatchSet(
   patchSet: PatchSet,
-  options: { apply?: boolean; filter?: PatchFilter; basePath?: string } = {},
+  options: { apply?: boolean; filter?: PatchFilter; basePath?: string; gitApplyFallback?: boolean } = {},
 ): PatchSetResult {
   const results: PatchSetResult = {
     files: [],
@@ -275,6 +287,17 @@ export function applyPatchSet(
       writeFileSync(absPath, result, "utf-8");
     }
 
+    // If we skipped patches due to mismatched context, optionally try git apply fallback
+    if (options.apply && skipped > 0 && options.gitApplyFallback) {
+      for (const p of patches) {
+        const ok = tryGitApply(group.filePath, p.patch);
+        if (ok) {
+          results.totalApplied++;
+          results.totalSkipped = Math.max(0, results.totalSkipped - 1);
+        }
+      }
+    }
+
     results.files.push({ filePath: group.filePath, applied, skipped, overlapped });
     results.totalApplied += applied;
     results.totalSkipped += skipped;
@@ -294,6 +317,7 @@ interface FixArgs {
   severity: string | undefined;
   lines: string | undefined;
   apply: boolean;
+  gitApplyFallback?: boolean;
 }
 
 export function parseFixArgs(argv: string[]): FixArgs {
@@ -305,6 +329,7 @@ export function parseFixArgs(argv: string[]): FixArgs {
     severity: undefined,
     lines: undefined,
     apply: false,
+    gitApplyFallback: false,
   };
 
   for (let i = 3; i < argv.length; i++) {
@@ -314,6 +339,9 @@ export function parseFixArgs(argv: string[]): FixArgs {
       case "--apply":
       case "-a":
         args.apply = true;
+        break;
+      case "--git-apply":
+        args.gitApplyFallback = true;
         break;
       case "--language":
       case "-l":
@@ -483,6 +511,47 @@ export function runFix(argv: string[]): void {
   if (overlapped > 0) {
     console.log(`  ⚠  Skipped ${overlapped} fix(es) (overlapping regions — re-run to apply individually)`);
   }
+
+  // ── Verification loop: re-evaluate to confirm fixes resolved findings ──
+  if (applied > 0) {
+    console.log("");
+    console.log("  🔄 Verifying fixes...");
+    const fixedCode = readFileSync(filePath, "utf-8");
+    const postVerdict = evaluateWithTribunal(fixedCode, language);
+    const postFindings = postVerdict.evaluations.flatMap((e) => e.findings);
+
+    // Check which fixed rule IDs are still present
+    const fixedRuleIds = new Set(fixable.map((p) => p.ruleId));
+    const remainingFixed = postFindings.filter((f) => fixedRuleIds.has(f.ruleId));
+    const resolved = applied - remainingFixed.length;
+    const stillPresent = remainingFixed.length;
+
+    if (stillPresent === 0) {
+      console.log(`  ✅ Verification passed: all ${applied} fixed finding(s) resolved.`);
+    } else {
+      console.log(`  ⚠  Verification: ${resolved} resolved, ${stillPresent} still detected after fix.`);
+      for (const f of remainingFixed.slice(0, 5)) {
+        console.log(`     - ${f.ruleId}: ${f.title}`);
+      }
+    }
+
+    // Check for regressions: new findings not present before the fix
+    const preRuleIds = new Set(findings.map((f) => `${f.ruleId}:${f.lineNumbers?.[0] ?? 0}`));
+    const regressions = postFindings.filter(
+      (f) => !preRuleIds.has(`${f.ruleId}:${f.lineNumbers?.[0] ?? 0}`) && !fixedRuleIds.has(f.ruleId),
+    );
+    if (regressions.length > 0) {
+      console.log(`  ⚠  ${regressions.length} new finding(s) introduced by fixes:`);
+      for (const r of regressions.slice(0, 5)) {
+        console.log(`     - ${r.ruleId}: ${r.title} (line ${r.lineNumbers?.[0] ?? "?"})`);
+      }
+    }
+
+    // Summary
+    console.log(
+      `  📊 Post-fix: ${postFindings.length} findings (was ${findings.length}), score ${postVerdict.overallScore}/100`,
+    );
+  }
+
   console.log("");
-  console.log("  Run 'judges eval' to verify the remaining findings.\n");
 }

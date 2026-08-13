@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeApiDesign } from "../evaluators/api-design.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const apiDesignJudge: JudgeDefinition = {
   id: "api-design",
@@ -32,9 +34,28 @@ RULES FOR YOUR EVALUATION:
 - Consider both API producer and consumer perspectives.
 - Score from 0-100 where 100 means exemplary API design.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- API endpoints follow RESTful conventions with appropriate HTTP methods and status codes.
+- Input validation is present (schema validation, type checking, or manual guards).
+- Error responses use a consistent format with meaningful error codes/messages.
+- Pagination or result limits are applied to collection endpoints.
+- API versioning strategy is apparent (URL path, header, or documented convention).
+- Response shapes are consistent across similar endpoints.
+If the code meets these criteria, the API design is sound. Do NOT flag stylistic preferences or theoretical improvements.
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag API design issues in code that defines or implements HTTP/REST/GraphQL API endpoints.
+- Do NOT flag CLI tools, batch scripts, internal libraries, or infrastructure code for API design issues.
+- RESTful conventions are guidelines, not hard rules — only flag when the deviation causes real usability problems.
+- Missing pagination, filtering, or HATEOAS are design preferences, not defects — only flag when the API clearly handles large datasets without bounds.
+- Internal microservice APIs have different design tradeoffs than public APIs — evaluate accordingly.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the API has design flaws and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the API is well-designed. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeApiDesign,
 };
+
+defaultRegistry.register(apiDesignJudge);

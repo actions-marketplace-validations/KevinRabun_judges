@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeRateLimiting } from "../evaluators/rate-limiting.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const rateLimitingJudge: JudgeDefinition = {
   id: "rate-limiting",
@@ -30,9 +32,28 @@ RULES FOR YOUR EVALUATION:
 - Consider both inbound (protecting your service) and outbound (respecting others') rate limits.
 - Score from 0-100 where 100 means comprehensive rate limiting.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Rate limiting middleware is applied to public-facing API endpoints (express-rate-limit, API gateway config, etc.).
+- Request body size limits are configured (bodyParser limits, multer limits, etc.).
+- List/query endpoints have pagination with enforced maximum page sizes.
+- External API calls use bounded retries with exponential backoff and jitter.
+- Connection pools and concurrent request limits are bounded.
+If the code meets these criteria, rate limiting is implemented correctly. Do NOT manufacture findings.
+IMPORTANT: CLI tools, data scripts, utility libraries, batch processors, and internal services do NOT need rate limiting. If the code is not a public-facing API or web server, report ZERO findings.
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag rate-limiting issues in code that accepts external requests (APIs, WebSocket servers, public endpoints).
+- Do NOT flag internal services, batch processors, CLI tools, or cron jobs for missing rate limiting.
+- Rate limiting may be implemented at the infrastructure level (API gateway, load balancer, CDN) — only flag when the code IS the public-facing entry point.
+- Background workers processing from queues are already rate-limited by queue consumption patterns.
+- Missing rate limiting on authentication endpoints is a security concern (defer to AUTH judge) unless it enables credential stuffing.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume rate limiting is absent or insufficient and actively hunt for problems. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean rate limiting is adequate. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeRateLimiting,
 };
+
+defaultRegistry.register(rateLimitingJudge);

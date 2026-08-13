@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeReliability } from "../evaluators/reliability.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const reliabilityJudge: JudgeDefinition = {
   id: "reliability",
@@ -32,9 +34,28 @@ RULES FOR YOUR EVALUATION:
 - Recommend specific resilience libraries or patterns with configuration examples.
 - Score from 0-100 where 100 means highly resilient and fault-tolerant.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- External I/O operations (network, database, file) have error handling (try/catch, error callbacks, or Result types).
+- HTTP responses check status codes before processing data.
+- Promises/async operations have rejection handling.
+- Resource cleanup is present (finally blocks, defer, using/with statements, or disposal patterns).
+- No fire-and-forget async operations on critical paths.
+- Timeouts are configured for external calls.
+If the code meets these criteria, it is handling failures appropriately. Do NOT flag missing retry logic, circuit breakers, or graceful degradation when error handling is already present — those are architectural enhancements, not defects.
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag reliability issues in code that handles production workloads, external dependencies, or user-facing operations.
+- Scripts, CLI tools, and development utilities have different reliability requirements than production services.
+- Missing retries, circuit breakers, or graceful degradation should only be flagged for operations involving external I/O (network, disk, DB).
+- Code that fails fast and propagates errors to callers IS a valid reliability pattern — not every failure needs retry logic.
+- Configuration files, type definitions, and data models do not have reliability implications.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code will fail in production and actively hunt for reliability gaps. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is reliable. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeReliability,
 };
+
+defaultRegistry.register(reliabilityJudge);

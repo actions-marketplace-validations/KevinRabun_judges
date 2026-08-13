@@ -1,204 +1,131 @@
+/**
+ * Judge registry bootstrap.
+ *
+ * Judges are dual-registered:
+ *  1. Static side-effect imports below — each module calls
+ *     `defaultRegistry.register()` at load time.  These are inlined by
+ *     esbuild and work in both ESM and CJS bundles.
+ *  2. Agent-native `.judge.md` files loaded at runtime from the `agents/`
+ *     directory (when available).  This enriches / overrides metadata.
+ *
+ * The static imports guarantee that judges are always available, even in
+ * bundled environments (VS Code extension) where `agents/` is absent.
+ */
+
 import type { JudgeDefinition } from "../types.js";
+import { defaultRegistry } from "../judge-registry.js";
+import { loadAndRegisterAgents } from "../agent-loader.js";
+import { resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { dataSecurityJudge } from "./data-security.js";
-import { cybersecurityJudge } from "./cybersecurity.js";
-import { costEffectivenessJudge } from "./cost-effectiveness.js";
-import { scalabilityJudge } from "./scalability.js";
-import { cloudReadinessJudge } from "./cloud-readiness.js";
-import { softwarePracticesJudge } from "./software-practices.js";
-import { accessibilityJudge } from "./accessibility.js";
-import { apiDesignJudge } from "./api-design.js";
-import { reliabilityJudge } from "./reliability.js";
-import { observabilityJudge } from "./observability.js";
-import { performanceJudge } from "./performance.js";
-import { complianceJudge } from "./compliance.js";
-import { dataSovereigntyJudge } from "./data-sovereignty.js";
-import { testingJudge } from "./testing.js";
-import { documentationJudge } from "./documentation.js";
-import { internationalizationJudge } from "./internationalization.js";
-import { dependencyHealthJudge } from "./dependency-health.js";
-import { concurrencyJudge } from "./concurrency.js";
-import { ethicsBiasJudge } from "./ethics-bias.js";
-import { maintainabilityJudge } from "./maintainability.js";
-import { errorHandlingJudge } from "./error-handling.js";
-import { authenticationJudge } from "./authentication.js";
-import { databaseJudge } from "./database.js";
-import { cachingJudge } from "./caching.js";
-import { configurationManagementJudge } from "./configuration-management.js";
-import { backwardsCompatibilityJudge } from "./backwards-compatibility.js";
-import { portabilityJudge } from "./portability.js";
-import { uxJudge } from "./ux.js";
-import { loggingPrivacyJudge } from "./logging-privacy.js";
-import { rateLimitingJudge } from "./rate-limiting.js";
-import { ciCdJudge } from "./ci-cd.js";
-import { codeStructureJudge } from "./code-structure.js";
-import { agentInstructionsJudge } from "./agent-instructions.js";
-import { aiCodeSafetyJudge } from "./ai-code-safety.js";
-import { frameworkSafetyJudge } from "./framework-safety.js";
-import { iacSecurityJudge } from "./iac-security.js";
-import { securityJudge } from "./security.js";
-import { falsePositiveReviewJudge } from "./false-positive-review.js";
-import { hallucinationDetectionJudge } from "./hallucination-detection.js";
-import { intentAlignmentJudge } from "./intent-alignment.js";
-import { apiContractJudge } from "./api-contract.js";
-import { multiTurnCoherenceJudge } from "./multi-turn-coherence.js";
-import { modelFingerprintJudge } from "./model-fingerprint.js";
-import { overEngineeringJudge } from "./over-engineering.js";
-import { logicReviewJudge } from "./logic-review.js";
+// ─── Static side-effect imports (self-registering) ──────────────────────────
+import "./accessibility.js";
+import "./agent-instructions.js";
+import "./ai-code-safety.js";
+import "./api-contract.js";
+import "./api-design.js";
+import "./authentication.js";
+import "./backwards-compatibility.js";
+import "./caching.js";
+import "./ci-cd.js";
+import "./cloud-readiness.js";
+import "./code-structure.js";
+import "./compliance.js";
+import "./concurrency.js";
+import "./configuration-management.js";
+import "./cost-effectiveness.js";
+import "./cybersecurity.js";
+import "./data-security.js";
+import "./data-sovereignty.js";
+import "./database.js";
+import "./dependency-health.js";
+import "./documentation.js";
+import "./error-handling.js";
+import "./ethics-bias.js";
+import "./false-positive-review.js";
+import "./framework-safety.js";
+import "./hallucination-detection.js";
+import "./iac-security.js";
+import "./intent-alignment.js";
+import "./internationalization.js";
+import "./logging-privacy.js";
+import "./logic-review.js";
+import "./maintainability.js";
+import "./model-fingerprint.js";
+import "./multi-turn-coherence.js";
+import "./observability.js";
+import "./over-engineering.js";
+import "./performance.js";
+import "./portability.js";
+import "./rate-limiting.js";
+import "./reliability.js";
+import "./scalability.js";
+import "./security.js";
+import "./software-practices.js";
+import "./testing.js";
+import "./ux.js";
 
-// ─── Analyzer Imports ────────────────────────────────────────────────────────
-import { analyzeDataSecurity } from "../evaluators/data-security.js";
-import { analyzeCybersecurity } from "../evaluators/cybersecurity.js";
-import { analyzeCostEffectiveness } from "../evaluators/cost-effectiveness.js";
-import { analyzeScalability } from "../evaluators/scalability.js";
-import { analyzeCloudReadiness } from "../evaluators/cloud-readiness.js";
-import { analyzeSoftwarePractices } from "../evaluators/software-practices.js";
-import { analyzeAccessibility } from "../evaluators/accessibility.js";
-import { analyzeApiDesign } from "../evaluators/api-design.js";
-import { analyzeReliability } from "../evaluators/reliability.js";
-import { analyzeObservability } from "../evaluators/observability.js";
-import { analyzePerformance } from "../evaluators/performance.js";
-import { analyzeCompliance } from "../evaluators/compliance.js";
-import { analyzeDataSovereignty } from "../evaluators/data-sovereignty.js";
-import { analyzeTesting } from "../evaluators/testing.js";
-import { analyzeDocumentation } from "../evaluators/documentation.js";
-import { analyzeInternationalization } from "../evaluators/internationalization.js";
-import { analyzeDependencyHealth } from "../evaluators/dependency-health.js";
-import { analyzeConcurrency } from "../evaluators/concurrency.js";
-import { analyzeEthicsBias } from "../evaluators/ethics-bias.js";
-import { analyzeMaintainability } from "../evaluators/maintainability.js";
-import { analyzeErrorHandling } from "../evaluators/error-handling.js";
-import { analyzeAuthentication } from "../evaluators/authentication.js";
-import { analyzeDatabase } from "../evaluators/database.js";
-import { analyzeCaching } from "../evaluators/caching.js";
-import { analyzeConfigurationManagement } from "../evaluators/configuration-management.js";
-import { analyzeBackwardsCompatibility } from "../evaluators/backwards-compatibility.js";
-import { analyzePortability } from "../evaluators/portability.js";
-import { analyzeUx } from "../evaluators/ux.js";
-import { analyzeLoggingPrivacy } from "../evaluators/logging-privacy.js";
-import { analyzeRateLimiting } from "../evaluators/rate-limiting.js";
-import { analyzeCiCd } from "../evaluators/ci-cd.js";
-import { analyzeCodeStructure } from "../evaluators/code-structure.js";
-import { analyzeAgentInstructions } from "../evaluators/agent-instructions.js";
-import { analyzeAiCodeSafety } from "../evaluators/ai-code-safety.js";
-import { analyzeFrameworkSafety } from "../evaluators/framework-safety.js";
-import { analyzeIacSecurity } from "../evaluators/iac-security.js";
-import { analyzeSecurity } from "../evaluators/security.js";
-import { analyzeHallucinationDetection } from "../evaluators/hallucination-detection.js";
-import { analyzeIntentAlignment } from "../evaluators/intent-alignment.js";
-import { analyzeApiContract } from "../evaluators/api-contract.js";
-import { analyzeMultiTurnCoherence } from "../evaluators/multi-turn-coherence.js";
-import { analyzeModelFingerprint } from "../evaluators/model-fingerprint.js";
-import { analyzeOverEngineering } from "../evaluators/over-engineering.js";
-import { analyzeLogicReview } from "../evaluators/logic-review.js";
+// Support both ESM (import.meta.url) and CJS (esbuild bundle) environments.
+const _importMetaUrl: string | undefined = typeof import.meta?.url === "string" ? import.meta.url : undefined;
+const __filename = _importMetaUrl ? fileURLToPath(_importMetaUrl) : "";
+const __dirname = __filename ? dirname(__filename) : "";
+let agentsLoaded = false;
 
-// ─── Wire each judge to its analyzer ─────────────────────────────────────────
+function loadDefaultAgents() {
+  if (agentsLoaded) return;
+  // Static side-effect imports above already registered all built-in judges.
+  // In ESM mode, also load from agents/ directory for metadata enrichment.
+  if (__dirname) {
+    try {
+      const agentsDir = resolve(__dirname, "..", "..", "agents");
+      loadAndRegisterAgents(agentsDir, defaultRegistry);
+    } catch {
+      // agents/ directory may not exist — built-in judges are already loaded
+    }
+  }
+  agentsLoaded = true;
+}
 
-dataSecurityJudge.analyze = analyzeDataSecurity;
-cybersecurityJudge.analyze = analyzeCybersecurity;
-costEffectivenessJudge.analyze = analyzeCostEffectiveness;
-scalabilityJudge.analyze = analyzeScalability;
-cloudReadinessJudge.analyze = analyzeCloudReadiness;
-softwarePracticesJudge.analyze = analyzeSoftwarePractices;
-accessibilityJudge.analyze = analyzeAccessibility;
-apiDesignJudge.analyze = analyzeApiDesign;
-reliabilityJudge.analyze = analyzeReliability;
-observabilityJudge.analyze = analyzeObservability;
-performanceJudge.analyze = analyzePerformance;
-complianceJudge.analyze = analyzeCompliance;
-dataSovereigntyJudge.analyze = analyzeDataSovereignty;
-testingJudge.analyze = analyzeTesting;
-documentationJudge.analyze = analyzeDocumentation;
-internationalizationJudge.analyze = analyzeInternationalization;
-dependencyHealthJudge.analyze = analyzeDependencyHealth;
-concurrencyJudge.analyze = analyzeConcurrency;
-ethicsBiasJudge.analyze = analyzeEthicsBias;
-maintainabilityJudge.analyze = analyzeMaintainability;
-errorHandlingJudge.analyze = analyzeErrorHandling;
-authenticationJudge.analyze = analyzeAuthentication;
-databaseJudge.analyze = analyzeDatabase;
-cachingJudge.analyze = analyzeCaching;
-configurationManagementJudge.analyze = analyzeConfigurationManagement;
-backwardsCompatibilityJudge.analyze = analyzeBackwardsCompatibility;
-portabilityJudge.analyze = analyzePortability;
-uxJudge.analyze = analyzeUx;
-loggingPrivacyJudge.analyze = analyzeLoggingPrivacy;
-rateLimitingJudge.analyze = analyzeRateLimiting;
-ciCdJudge.analyze = analyzeCiCd;
-codeStructureJudge.analyze = analyzeCodeStructure;
-agentInstructionsJudge.analyze = analyzeAgentInstructions;
-aiCodeSafetyJudge.analyze = analyzeAiCodeSafety;
-frameworkSafetyJudge.analyze = analyzeFrameworkSafety;
-iacSecurityJudge.analyze = analyzeIacSecurity;
-securityJudge.analyze = analyzeSecurity;
-hallucinationDetectionJudge.analyze = analyzeHallucinationDetection;
-intentAlignmentJudge.analyze = analyzeIntentAlignment;
-apiContractJudge.analyze = analyzeApiContract;
-multiTurnCoherenceJudge.analyze = analyzeMultiTurnCoherence;
-modelFingerprintJudge.analyze = analyzeModelFingerprint;
-overEngineeringJudge.analyze = analyzeOverEngineering;
-logicReviewJudge.analyze = analyzeLogicReview;
+// ─── Optional Agent Loader Integration ──────────────────────────────────────
+/**
+ * Load judges (agent-native). Loads agents from the default `agents/` folder
+ * and returns the current registry snapshot.
+ */
+export async function loadJudges(): Promise<JudgeDefinition[]> {
+  loadDefaultAgents();
+  return defaultRegistry.getJudges();
+}
 
 /**
- * The panel of judges that comprise the Judges Panel.
- *
- * Each judge is a specialized evaluator with deep expertise in a single domain.
- * They operate independently and produce structured findings with
- * severity-rated, actionable recommendations.
+ * Load agent-based judges from a directory of `.judge.md` files (legacy
+ * `.agent.md` supported). This enables hybrid operation where file-based
+ * agents can augment or replace built-in judges. If a judge is already
+ * registered, it is skipped.
  */
-export const JUDGES: JudgeDefinition[] = [
-  dataSecurityJudge,
-  cybersecurityJudge,
-  costEffectivenessJudge,
-  scalabilityJudge,
-  cloudReadinessJudge,
-  softwarePracticesJudge,
-  accessibilityJudge,
-  apiDesignJudge,
-  reliabilityJudge,
-  observabilityJudge,
-  performanceJudge,
-  complianceJudge,
-  dataSovereigntyJudge,
-  testingJudge,
-  documentationJudge,
-  internationalizationJudge,
-  dependencyHealthJudge,
-  concurrencyJudge,
-  ethicsBiasJudge,
-  maintainabilityJudge,
-  errorHandlingJudge,
-  authenticationJudge,
-  databaseJudge,
-  cachingJudge,
-  configurationManagementJudge,
-  backwardsCompatibilityJudge,
-  portabilityJudge,
-  uxJudge,
-  loggingPrivacyJudge,
-  rateLimitingJudge,
-  ciCdJudge,
-  codeStructureJudge,
-  agentInstructionsJudge,
-  aiCodeSafetyJudge,
-  frameworkSafetyJudge,
-  iacSecurityJudge,
-  securityJudge,
-  hallucinationDetectionJudge,
-  intentAlignmentJudge,
-  apiContractJudge,
-  multiTurnCoherenceJudge,
-  modelFingerprintJudge,
-  overEngineeringJudge,
-  logicReviewJudge,
-  falsePositiveReviewJudge,
-];
+export function loadAgentJudges(dir?: string): number {
+  const agentsDir = dir ?? (__dirname ? resolve(__dirname, "..", "..", "agents") : "");
+  if (!agentsDir) return 0; // CJS bundle — no agents directory available
+  agentsLoaded = false; // allow re-run to pick up new agents if dir changes
+  const count = loadAndRegisterAgents(agentsDir, defaultRegistry);
+  agentsLoaded = true;
+  return count;
+}
+
+// ─── Re-exports backed by the registry ──────────────────────────────────────
+
+/**
+ * Snapshot of the currently registered judges. (Agent-native)
+ */
+export const JUDGES: JudgeDefinition[] = (() => {
+  loadDefaultAgents();
+  return defaultRegistry.getJudges();
+})();
 
 /**
  * Look up a judge by ID.
  */
 export function getJudge(id: string): JudgeDefinition | undefined {
-  return JUDGES.find((j) => j.id === id);
+  return defaultRegistry.getJudge(id);
 }
 
 /**
@@ -210,10 +137,5 @@ export function getJudgeSummaries(): Array<{
   domain: string;
   description: string;
 }> {
-  return JUDGES.map(({ id, name, domain, description }) => ({
-    id,
-    name,
-    domain,
-    description,
-  }));
+  return defaultRegistry.getJudgeSummaries();
 }

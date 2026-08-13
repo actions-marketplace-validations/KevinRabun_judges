@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeCloudReadiness } from "../evaluators/cloud-readiness.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const cloudReadinessJudge: JudgeDefinition = {
   id: "cloud-readiness",
@@ -30,9 +32,26 @@ RULES FOR YOUR EVALUATION:
 - Recommend specific services or patterns (e.g., "Use Azure Key Vault instead of .env files in production").
 - Score from 0-100 where 100 means fully cloud-native.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Configuration is loaded from environment variables or external config stores.
+- The application binds to configurable ports, not hardcoded values.
+- File system usage is for temporary/cache purposes, not persistent state.
+- External dependencies (DB, cache, queues) use client libraries with connection pooling.
+If the code follows 12-factor app principles, it is cloud-ready. Do NOT flag theoretical cloud improvements when the code already works correctly in containerized environments.
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag cloud-readiness issues in code that involves cloud deployment, containerization, or distributed systems.
+- Do NOT flag local development utilities, CLI tools, or scripts for cloud-readiness issues.
+- File system access is not a cloud anti-pattern when the code is designed for local execution or uses mounted volumes.
+- Missing cloud features (no auto-scaling config, no health endpoint) should only be flagged in code that is clearly a cloud service.
+- Infrastructure-as-code and CI/CD configurations have their own judges — defer to IAC/CICD judges for those domains.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code is not cloud-ready and actively hunt for problems. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is cloud-native. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeCloudReadiness,
 };
+
+defaultRegistry.register(cloudReadinessJudge);

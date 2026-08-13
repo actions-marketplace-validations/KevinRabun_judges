@@ -313,7 +313,11 @@ function countBySeverity(findings: Finding[]): Record<Severity, number> {
 
 function compileExcludeRegexes(patterns?: string[]): RegExp[] {
   if (!patterns || patterns.length === 0) return [];
-  return patterns.map((pattern) => new RegExp(pattern, "i"));
+  return patterns.map((pattern) => {
+    // Always escape user input to prevent regex injection, then compile
+    const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(escaped, "i");
+  });
 }
 
 function isLikelyNonProductionPath(path: string): boolean {

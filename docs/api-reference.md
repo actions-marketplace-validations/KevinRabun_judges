@@ -6,10 +6,15 @@ Programmatic API for integrating Judges Panel into applications, pipelines, and 
 npm install @kevinrabun/judges
 ```
 
+> **CLI vs MCP vs API**
+> - **CLI binary:** `@kevinrabun/judges-cli` → provides the `judges` command (use `npx @kevinrabun/judges-cli ...`). **Tip:** set `JUDGES_SHOW_EXPERIMENTAL=1` to print experimental commands in `--help`.
+> - **MCP/API:** `@kevinrabun/judges` → this package; exposes `evaluateCode`, `evaluateCodeV2`, etc., and ships the MCP server.
+> - For one-off runs, you can also use `npx @kevinrabun/judges-cli eval --file app.ts`.
+
 ## Quick Start
 
 ```typescript
-import { evaluateCode, evaluateCodeSingleJudge, getJudges } from "@kevinrabun/judges/api";
+import { evaluateCode, evaluateCodeSingleJudge, JUDGES } from "@kevinrabun/judges/api";
 
 // Full tribunal evaluation
 const verdict = evaluateCode("const x = eval(input);", "typescript");
@@ -18,6 +23,9 @@ console.log(verdict.overallScore);   // 0-100
 
 // Single judge
 const result = evaluateCodeSingleJudge("cybersecurity", code, "typescript");
+
+// List all judges
+console.log(JUDGES.length); // 45
 ```
 
 ---
@@ -75,11 +83,106 @@ Analyze a unified diff, focusing findings on changed lines.
 
 **Returns:** `DiffVerdict`
 
+### Baseline helpers
+- `runBaseline(argv: string[])` — CLI entry-point for `judges baseline create|update` (see README for CLI syntax).
+- `createProjectBaseline(dir, exclude?, include?, maxFiles?, language?)`
+- `updateBaseline(existingPath, dir, exclude?, include?, maxFiles?, language?)`
+- `loadBaselineData(path)` — loads v1 or v2 baselines
+- `isBaselined(finding, baseline, code)` — checks if a finding is already baselined
+
 ### `analyzeDependencies(manifestContent, manifestType)`
 
 Analyze a dependency manifest (package.json, requirements.txt, etc.) for supply-chain risks.
 
 **Returns:** `DependencyVerdict`
+
+### `evaluateGitDiff(repoPath, base?, options?)`
+
+Evaluate only the changed lines from a live git diff. Parses the diff, reads file contents, and runs the tribunal on each changed file.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `repoPath` | `string` | Absolute path to the git repository |
+| `base` | `string` | Git ref to diff against (default: `"HEAD~1"`) |
+| `options?` | `EvaluationOptions` | Evaluation options |
+
+**Returns:** `GitDiffVerdict` — `{ files, totalFindings }`
+
+### `evaluateUnifiedDiff(diffText, repoPath?, options?)`
+
+Evaluate a pre-computed unified diff text. Parses the diff and evaluates changed lines.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `diffText` | `string` | Unified diff text |
+| `repoPath` | `string` | Repository root for reading file contents (default: `"."`) |
+| `options?` | `EvaluationOptions` | Evaluation options |
+
+**Returns:** `GitDiffVerdict`
+
+### `resolveImports(code, language, filePath?)`
+
+Resolve imports/requires across 5 languages (TypeScript, JavaScript, Python, Go, Rust) using AST + regex fallback.
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `code` | `string` | Source code |
+| `language` | `string` | Language identifier |
+| `filePath?` | `string` | File path for relative import resolution |
+
+**Returns:** `ImportResolutionResult` — `{ resolved, external }`
+
+### `buildRelatedFilesContext(code, language, filePath, rootDir?)`
+
+Build cross-file context snippets for deep review by resolving imports and reading related files.
+
+**Returns:** `RelatedFileSnippet[]`
+
+---
+
+## EvaluationOptions
+
+All evaluation functions accept an optional `EvaluationOptions` object:
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `deepReview` | `boolean` | `false` | Attach LLM deep-review prompt section to the verdict |
+| `relatedFiles` | `Array<{path, snippet, relationship?}>` | — | Cross-file context for deep-review prompts |
+| `autoTune` | `boolean` | `false` | Apply feedback-driven auto-tuning to reduce false positives |
+| `confidenceFilter` | `number` | — | Filter findings below this confidence threshold (0–1) |
+| `maxPromptChars` | `number` | `100000` | Max character budget for LLM prompts. Set to `0` for unlimited |
+| `config` | `JudgesConfig` | — | Rule/judge/severity filtering |
+| `filePath` | `string` | — | File path for file-type gating |
+| `includeAstFindings` | `boolean` | `true` | Include AST/code-structure findings |
+| `minConfidence` | `number` | `0` | Minimum finding confidence to include (0–1) |
+| `maxFindingsPerFile` | `number` | `20` | Cap on findings per file (0 = unlimited) |
+| `projectMode` | `boolean` | `false` | Keep absence-based findings for project-level analysis |
+| `calibrate` | `boolean` | `false` | Enable feedback-driven confidence calibration |
+| `adaptiveSelection` | `boolean` | `false` | Auto-skip irrelevant judges |
+
+### Token Budget (`maxPromptChars`)
+
+Controls the size of LLM-facing deep-review prompts. When the budget is exceeded:
+
+- **Related files** are capped to 10 files (default), each snippet to 3,000 chars
+- **Context strings** are truncated to 10% of the budget (minimum 2,000 chars)
+- **Judge criteria** switch from per-judge listing (~15 KB for 45 judges) to compact category-based mode (~2 KB) when there isn't enough room
+
+Set `maxPromptChars: 0` to disable all truncation and send unlimited prompts.
+
+```typescript
+// Default: 100K budget (~25K tokens)
+const verdict = evaluateCode(code, "typescript", {
+  deepReview: true,
+  maxPromptChars: 100_000, // default
+});
+
+// Unlimited: no truncation
+const unlimited = evaluateCode(code, "typescript", {
+  deepReview: true,
+  maxPromptChars: 0,
+});
+```
 
 ---
 
@@ -121,14 +224,43 @@ Returns the list of available policy profiles: `default`, `startup`, `regulated`
 
 ## Judge Registry
 
+All judges — built-in and plugin — are managed by the unified `JudgeRegistry`. The `defaultRegistry` singleton is the shared instance used throughout the system.
+
 ### `JUDGES`
-Array of all 39 built-in `JudgeDefinition` objects.
+Array of all 45 built-in `JudgeDefinition` objects (snapshot taken at module load).
 
 ### `getJudge(id)`
 Look up a judge by ID. Returns `JudgeDefinition | undefined`.
 
 ### `getJudgeSummaries()`
-Returns `Array<{ id, name, domain, rulePrefix, description }>` for all judges.
+Returns `Array<{ id, name, domain, description }>` for all judges.
+
+### `JudgeRegistry` class
+
+The unified registry that manages all judges and plugins. Import the singleton:
+
+```typescript
+import { JudgeRegistry, defaultRegistry } from "@kevinrabun/judges/api";
+```
+
+| Method | Description |
+|--------|-------------|
+| `register(judge)` | Register a `JudgeDefinition`. Replaces if ID exists. |
+| `unregister(id)` | Remove a judge by ID. Returns `boolean`. |
+| `getJudge(id)` | Look up by ID. Returns `JudgeDefinition \| undefined`. |
+| `getJudges()` | All judges as array (false-positive-review always last). |
+| `getJudgeSummaries()` | Short summaries for display. |
+| `registerPlugin(plugin)` | Register a `JudgesPlugin`. Returns `PluginRegistration`. |
+| `unregisterPlugin(name)` | Remove a plugin and its rules/judges. |
+| `getRegisteredPlugins()` | List all registered plugins. |
+| `getCustomRules()` | All custom rules from plugins. |
+| `getPluginJudges()` | Judges contributed by plugins (not built-in). |
+| `evaluateCustomRules(code, lang)` | Run custom rules, return `Finding[]`. |
+| `runBeforeHooks(code, lang)` | Run all `beforeEvaluate` hooks. |
+| `runAfterHooks(findings)` | Run all `afterEvaluate` hooks. |
+| `runTransformHooks(findings)` | Run all `transformFindings` hooks. |
+| `clearPlugins()` | Remove all plugins (preserves built-in judges). |
+| `clear()` | Remove everything (for testing). |
 
 ---
 
@@ -137,11 +269,29 @@ Returns `Array<{ id, name, domain, rulePrefix, description }>` for all judges.
 ### `parseConfig(jsonString)`
 Parse a `.judgesrc.json` config string into a `JudgesConfig` object.
 
+### `expandEnvPlaceholders(content)`
+Expands `${ENV_VAR}` placeholders inside config strings. Used by `loadConfigFile` so your `.judgesrc.json` can safely reference environment secrets.
+
+### `loadConfigFile(path)`
+Reads a config file, expands env placeholders, and returns a `JudgesConfig` object. Returns `{}` on failure (safe for CLI flows).
+
+### `mergeConfigs(base, leaf)`
+Merge two configs (leaf wins for scalars; arrays are concatenated and de-duped).
+
+### `resolveExtendsConfig(config, baseDir)`
+Resolves the `extends` chain (supports arrays), detects cycles, and merges configs using `mergeConfigs`.
+
+### `validateJudgeDefinition(def)`
+Returns an array of validation error strings. Empty array means success.
+
+> **Note:** Also available as `isValidJudgeDefinition(def)` — returns `boolean`.
+
 ### `JudgesConfig`
 
 ```typescript
 interface JudgesConfig {
-  disabledRules?: string[];        // e.g., ["SEC-003", "COST-001"]
+  extends?: string | string[];     // inherit from base config files
+  disabledRules?: string[];        // e.g., ["SEC-003", "COST-*"]
   disabledJudges?: string[];       // e.g., ["accessibility", "documentation"]
   ruleOverrides?: Record<string, RuleOverride>;
   minSeverity?: Severity;          // "critical" | "high" | "medium" | "low" | "info"
@@ -149,6 +299,22 @@ interface JudgesConfig {
   exclude?: string[];              // glob patterns to exclude files
   include?: string[];              // glob patterns to include only matching files
   maxFiles?: number;               // max files in directory mode
+  preset?: string;                 // named preset (e.g., "strict", "security-only,react")
+  format?: string;                 // output format (text/json/sarif/markdown/html/...)
+  failOnFindings?: boolean;        // exit code 1 on fail verdict (CI gates)
+  failOnScoreBelow?: number;       // minimum score (0-100) to pass
+  baseline?: string;               // path to baseline JSON file
+  plugins?: string[];              // plugin module specifiers
+  judgeWeights?: Record<string, number>; // per-judge scoring weights
+  regulatoryScope?: string[];      // regulatory frameworks in scope (e.g., ["GDPR", "PCI-DSS"])
+  consensusThreshold?: number;     // consensus suppression threshold (0-1)
+  escalationThreshold?: number;    // confidence below this → flagged for human review
+  overrides?: Array<{ files: string } & Partial<JudgesConfig>>; // path-scoped overrides
+  languageProfiles?: Record<string, Partial<JudgesConfig>>;     // per-language overrides
+  customRules?: CustomRule[];      // user-defined regex-based rules
+  lockedRules?: string[];          // org-policy: rules children cannot un-disable
+  lockedJudges?: string[];         // org-policy: judges children cannot disable
+  dataAdapter?: { type: "filesystem" | "http"; url?: string };
 }
 ```
 
@@ -157,7 +323,7 @@ interface JudgesConfig {
 ## Presets
 
 ```typescript
-import { getPreset, listPresets, composePresets } from "@kevinrabun/judges/presets";
+import { getPreset, listPresets, composePresets } from "@kevinrabun/judges/api";
 
 // Single preset
 const preset = getPreset("security-only");
@@ -166,7 +332,7 @@ const preset = getPreset("security-only");
 const composed = composePresets(["security-only", "performance"]);
 ```
 
-Available presets: `strict`, `lenient`, `security-only`, `startup`, `compliance`, `performance`.
+Available presets: `strict`, `lenient`, `security-only`, `startup`, `compliance`, `performance`, `react`, `express`, `fastapi`, `django`, `spring-boot`, `rails`, `nextjs`, `terraform`, `kubernetes`, `onboarding`, `fintech`, `healthtech`, `saas`, `government`, `open-source`, `ai-review`.
 
 ---
 
@@ -300,3 +466,17 @@ All types are exported from `@kevinrabun/judges/api`:
 | `PolicyProfile` | V2 policy profile name |
 | `CustomRule` | Plugin-defined rule |
 | `JudgesPlugin` | Plugin definition |
+| `EvaluationOptions` | Options for `evaluateCode`, `evaluateCodeSingleJudge`, etc. |
+| `GitDiffVerdict` | Result from `evaluateGitDiff` / `evaluateUnifiedDiff` |
+| `RelatedFileSnippet` | `{ path, snippet, relationship? }` for deep-review context |
+| `ImportResolutionResult` | Result from `resolveImports` |
+
+---
+
+## CLI Utilities (non-API)
+Some functionality is CLI-only (not exported from the API package). Use <code>@kevinrabun/judges-cli</code> or <code>npx @kevinrabun/judges-cli</code>:
+
+- <code>judges license-scan</code> — dependency license compliance scan (<code>--risk</code>, <code>--category</code>, <code>--format json</code>, <code>--save</code> → <code>.judges-licenses/license-report.json</code>).
+- <code>judges deps</code> — supply-chain risk analysis for manifests.
+
+See README “Additional CLI Commands” or <code>docs/index.html#license-scan</code> for details.

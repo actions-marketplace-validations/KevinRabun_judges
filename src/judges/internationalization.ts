@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeInternationalization } from "../evaluators/internationalization.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const internationalizationJudge: JudgeDefinition = {
   id: "internationalization",
@@ -39,5 +41,8 @@ ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code will break in non-English locales and actively hunt for i18n defects. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is internationalization-ready. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeInternationalization,
 };
+
+defaultRegistry.register(internationalizationJudge);

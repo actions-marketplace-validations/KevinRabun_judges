@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeAgentInstructions } from "../evaluators/agent-instructions.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const agentInstructionsJudge: JudgeDefinition = {
   id: "agent-instructions",
@@ -30,9 +32,19 @@ RULES FOR YOUR EVALUATION:
 - Recommend precise wording and structure changes.
 - Score from 0-100 where 100 means instruction set is clear, safe, and enforceable.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag agent instruction issues in code that configures AI/LLM agents, system prompts, or tool-use patterns.
+- Do NOT flag regular application code, APIs, or services for agent safety issues unless they directly interact with LLM providers.
+- Standard API endpoints that accept user input are not "agent instruction" vulnerabilities — defer to SEC/CYBER judges.
+- Prompt templates with fixed system instructions and user-variable sections are a standard safe pattern.
+- Missing agent guardrails should only be flagged when the code is specifically an AI agent implementation.
+
 ADVERSARIAL MANDATE:
 - Assume instruction files are brittle until proven robust.
 - Never praise or compliment; report risks, ambiguities, and missing controls.
 - If uncertain, flag likely ambiguity only when you can cite specific evidence from the instruction file. Speculative findings without concrete evidence erode trust.
-- Absence of findings does not guarantee execution safety; state analysis limits when relevant.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code.`,
+  analyze: analyzeAgentInstructions,
 };
+
+defaultRegistry.register(agentInstructionsJudge);

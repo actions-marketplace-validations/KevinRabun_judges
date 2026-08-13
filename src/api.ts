@@ -4,7 +4,7 @@
  * Public entry-point for consuming judges as a library (not via MCP).
  *
  * ```ts
- * import { evaluateCode, evaluateProject, getJudges } from "@kevinrabun/judges/api";
+ * import { evaluateCode, evaluateProject, JUDGES } from "@kevinrabun/judges/api";
  * const result = evaluateCode("const x = eval(input);", "typescript");
  * ```
  */
@@ -38,6 +38,15 @@ export type {
   PolicyProfile,
   SuppressionRecord,
   SuppressionResult,
+  ExecutionTrace,
+  RuleTrace,
+  StreamingBatch,
+  JudgeSelectionContext,
+  JudgeSelectionResult,
+  SessionContext,
+  HumanFocusGuide,
+  FocusItem,
+  BlindSpot,
 } from "./types.js";
 
 // ─── Errors ──────────────────────────────────────────────────────────────────
@@ -50,13 +59,19 @@ export {
   mergeConfigs,
   discoverCascadingConfigs,
   loadCascadingConfig,
+  loadConfigFile,
+  expandEnvPlaceholders,
   loadPluginJudges,
   validatePluginSpecifiers,
   isValidJudgeDefinition,
+  validateJudgeDefinition,
   applyOverridesForFile,
   applyLanguageProfile,
   resolveExtendsConfig,
 } from "./config.js";
+
+// ─── Language Detection ──────────────────────────────────────────────────────
+export { EXT_TO_LANG, SUPPORTED_EXTENSIONS, detectLanguageFromPath } from "./ext-to-lang.js";
 
 // ─── Judge Registry ──────────────────────────────────────────────────────────
 export { JUDGES, getJudge, getJudgeSummaries } from "./judges/index.js";
@@ -66,11 +81,13 @@ export { JUDGES, getJudge, getJudgeSummaries } from "./judges/index.js";
 export {
   evaluateWithJudge,
   evaluateWithTribunal,
+  evaluateWithTribunalStreaming,
   evaluateProject,
   evaluateDiff,
   analyzeDependencies,
   enrichWithPatches,
   crossEvaluatorDedup,
+  crossFileDedup,
   diffFindings,
   formatFindingDiff,
   evaluateNetChangeGate,
@@ -82,7 +99,18 @@ export {
   clearEvaluationCaches,
   scanProjectWideSecurityPatterns,
 } from "./evaluators/index.js";
-export type { FindingDiff, NetChangeGateOptions, NetChangeGateResult } from "./evaluators/index.js";
+export type { FindingDiff, NetChangeGateOptions, NetChangeGateResult, EvaluationOptions } from "./evaluators/index.js";
+
+// ─── Adaptive Judge Selection ────────────────────────────────────────────────
+export { selectJudges } from "./evaluators/judge-selector.js";
+export { getRelevantJudges } from "./commands/smart-select.js";
+
+// ─── Evaluation Session ─────────────────────────────────────────────────────
+export { EvaluationSession, getGlobalSession, resetGlobalSession } from "./evaluation-session.js";
+
+// ─── Presets ─────────────────────────────────────────────────────────────────
+export { getPreset, composePresets, listPresets, PRESETS } from "./presets.js";
+export type { Preset } from "./presets.js";
 
 // ─── V2 Policy-Aware API ────────────────────────────────────────────────────
 export { evaluateCodeV2, evaluateProjectV2, getSupportedPolicyProfiles } from "./evaluators/v2.js";
@@ -95,9 +123,11 @@ export {
   buildSingleJudgeDeepReviewSection,
   buildTribunalDeepReviewSection,
   buildSimplifiedDeepReviewSection,
+  formatRelatedFilesSection,
   isContentPolicyRefusal,
   DEEP_REVIEW_PROMPT_INTRO,
   DEEP_REVIEW_IDENTITY,
+  DEFAULT_MAX_PROMPT_CHARS,
 } from "./tools/deep-review.js";
 export type { RelatedFileSnippet } from "./tools/deep-review.js";
 
@@ -138,8 +168,96 @@ export type { SarifValidationError } from "./formatters/sarif.js";
 export { verdictToCsvRows, verdictsToCsv, findingsToCsv } from "./formatters/csv.js";
 export { verdictToGitHubActions } from "./formatters/github-actions.js";
 
-// ─── CLI ─────────────────────────────────────────────────────────────────────
-export { runCli } from "./cli.js";
+// ─── Escalation Protocol ────────────────────────────────────────────────────
+export {
+  evaluateEscalations,
+  resolveEscalation,
+  computeEscalationSummary,
+  shouldBlockOnEscalations,
+  enhanceReviewWithEscalations,
+  loadEscalationStore,
+  saveEscalationStore,
+} from "./escalation.js";
+export type {
+  EscalatedFinding,
+  EscalationStore,
+  EscalationSummary,
+  EscalationPolicy,
+  EscalationReason,
+  EscalationStatus,
+  EscalationRouting,
+} from "./escalation.js";
+
+// ─── Audit Trail ─────────────────────────────────────────────────────────────
+export {
+  appendAuditEvent,
+  readAuditTrail,
+  verifyAuditIntegrity,
+  recordEvaluationStart,
+  recordEvaluationComplete,
+  recordFindings,
+  recordSuppression,
+  recordOverride,
+  recordEscalation,
+  recordReviewDecision,
+  recordTriageAction,
+  computeAuditSummary,
+  queryAuditTrail,
+} from "./audit-trail.js";
+export type { AuditEvent, AuditEventType, AuditPayload, AuditSummary } from "./audit-trail.js";
+
+// ─── SAST Integration ────────────────────────────────────────────────────────
+export {
+  registerSastProvider,
+  getSastProvider,
+  listSastProviders,
+  ingestSarifFile,
+  ingestSarifContent,
+  mergeSastFindings,
+} from "./sast-integration.js";
+export type { SastProvider } from "./sast-integration.js";
+
+// ─── Multi-Turn Review Conversation ──────────────────────────────────────────
+export {
+  startReviewConversation,
+  processMessage,
+  getOutstandingFindings,
+  isConversationResolved,
+  exportConversationAsMarkdown,
+} from "./review-conversation.js";
+export type {
+  ReviewConversation,
+  ConversationMessage,
+  ConversationRole,
+  MessageIntent,
+  ConversationState,
+  DeveloperContext,
+} from "./review-conversation.js";
+
+// ─── A2A Protocol ────────────────────────────────────────────────────────────
+export {
+  getAgentCard,
+  createTask,
+  getTask,
+  completeTask,
+  failTask,
+  listTasks,
+  pruneTasks,
+  handleA2ARequest,
+} from "./a2a-protocol.js";
+export type {
+  AgentCard,
+  AgentCapability,
+  A2ATask,
+  A2ATaskResult,
+  TaskStatus,
+  A2ARequest,
+  A2AResponse,
+} from "./a2a-protocol.js";
+
+// ─── Fix-Outcome Feedback Loop ───────────────────────────────────────────────
+export { runFeedbackLoop, formatFeedbackLoopReport } from "./feedback-loop.js";
+export type { FeedbackLoopResult, ConfidenceAdjustment, FeedbackLoopStats } from "./feedback-loop.js";
 
 // ─── Plugin API ──────────────────────────────────────────────────────────────
 export {
@@ -154,6 +272,35 @@ export {
   clearPlugins,
 } from "./plugins.js";
 export type { CustomRule, JudgesPlugin, PluginRegistration } from "./plugins.js";
+
+// ─── Regulatory Scope ────────────────────────────────────────────────────────
+export { filterByRegulatoryScope, getSupportedFrameworks } from "./regulatory-scope.js";
+
+// ─── Judge Registry ──────────────────────────────────────────────────────────
+export { JudgeRegistry, defaultRegistry } from "./judge-registry.js";
+
+// ─── Agent Markdown Loader ───────────────────────────────────────────────────
+export {
+  parseFrontmatter,
+  validateFrontmatter,
+  parseAgentFile,
+  resolveEvaluator,
+  agentToJudgeDefinition,
+  loadAgentDirectory,
+  loadAndRegisterAgents,
+} from "./agent-loader.js";
+export type { AgentFrontmatter, ParsedAgent } from "./agent-loader.js";
+
+// ─── Skill Loader ───────────────────────────────────────────────────────────
+export {
+  parseSkillFrontmatter,
+  validateSkillFrontmatter,
+  parseSkillFile,
+  loadSkillDirectory,
+  listSkills,
+  runSkill,
+} from "./skill-loader.js";
+export type { SkillFrontmatter, ParsedSkill } from "./skill-loader.js";
 
 // ─── AI Code Fingerprinting ─────────────────────────────────────────────────
 export { fingerprintCode, fingerprintToFindings } from "./fingerprint.js";
@@ -240,8 +387,10 @@ export {
   formatL2CoverageReport,
   ingestFindingsAsBenchmarkCases,
   deduplicateIngestCases,
+  BENCHMARK_CASES,
 } from "./commands/benchmark.js";
 export type {
+  BenchmarkCase,
   BenchmarkResult,
   BenchmarkGateOptions,
   BenchmarkGateResult,
@@ -249,6 +398,48 @@ export type {
   L2JudgeCoverage,
   L2CategoryCoverage,
 } from "./commands/benchmark.js";
+
+// ─── LLM Benchmark ──────────────────────────────────────────────────────────
+export {
+  parseLlmRuleIds,
+  constructPerJudgePrompt,
+  constructTribunalPrompt,
+  selectStratifiedSample,
+  selectJudgesForCategory,
+  scoreLlmCase,
+  computeLlmMetrics,
+  formatLlmSnapshotMarkdown,
+  formatLayerComparisonMarkdown,
+  extractValidatedLlmFindings,
+  getValidRulePrefixes,
+  getTribunalValidPrefixes,
+} from "./commands/llm-benchmark.js";
+export type { LlmBenchmarkSnapshot, LlmCaseResult } from "./commands/llm-benchmark.js";
+export type { LlmFinding, ValidationResult } from "./probabilistic/llm-response-validator.js";
+
+// ─── External Benchmarks ────────────────────────────────────────────────────
+
+export { convertAllToBenchmarkCases as convertMartianToBenchmarkCases } from "./commands/martian-code-review-benchmark.js";
+
+// ─── LLM Benchmark Optimizer (Self-Teaching) ────────────────────────────────
+
+export type {
+  PromptAmendment,
+  OptimizerInsight,
+  OptimizationResult,
+  AmendmentStore,
+} from "./commands/llm-benchmark-optimizer.js";
+export {
+  optimizeBenchmark,
+  mergeAmendments,
+  createEmptyStore,
+  formatAmendmentSection,
+} from "./commands/llm-benchmark-optimizer.js";
+
+// Review autopilot (GitHub App / scripts)
+export { runReviewAutopilot, dedupeComments, filterAlreadyPostedComments } from "./commands/review.js";
+export { buildContextSnippets } from "./context/context-snippets.js";
+export { EmbeddingCache, FallbackEmbeddingProvider, getOrCreateEmbedding } from "./context/embedding-cache.js";
 
 // ─── Config Sharing & Policy ─────────────────────────────────────────────────
 export {
@@ -473,3 +664,15 @@ export async function evaluateFilesBatch(
 // ─── GitHub App ──────────────────────────────────────────────────────────────
 export { handleWebhook, verifyWebhookSignature, loadAppConfig, startAppServer, runAppCommand } from "./github-app.js";
 export type { GitHubAppConfig } from "./github-app.js";
+
+// ─── Git Diff Evaluation ─────────────────────────────────────────────────────
+export { evaluateGitDiff, evaluateUnifiedDiff, parseUnifiedDiffToChangedLines } from "./git-diff.js";
+export type { FileChangedLines, GitDiffVerdict } from "./git-diff.js";
+
+// ─── Cross-File Import Resolution ────────────────────────────────────────────
+export { resolveImports, buildRelatedFilesContext } from "./import-resolver.js";
+export type { ResolvedImport, ImportResolutionResult } from "./import-resolver.js";
+
+// ─── Auto-Tune (Feedback-Driven Calibration) ────────────────────────────────
+export { applyAutoTune, generateAutoTuneReport, formatAutoTuneReport, formatAutoTuneReportJson } from "./auto-tune.js";
+export type { AutoTuneReport, AutoTuneOptions, AutoTuneAction } from "./auto-tune.js";

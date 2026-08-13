@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeScalability } from "../evaluators/scalability.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const scalabilityJudge: JudgeDefinition = {
   id: "scalability",
@@ -30,6 +32,15 @@ RULES FOR YOUR EVALUATION:
 - Recommend specific architectural patterns (CQRS, event sourcing, circuit breakers, etc.).
 - Score from 0-100 where 100 means fully scalable with no bottlenecks.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Database queries use parameterized statements and avoid N+1 patterns.
+- No unbounded in-memory collections (results are paginated or streamed).
+- Connection pooling is used for database connections (not per-request connections).
+- Background/async processing for long-running operations.
+- No global mutable state that would prevent horizontal scaling.
+- Caching strategy is present for frequently-accessed data.
+If the code meets these criteria, it is reasonably scalable. Do NOT flag theoretical scaling concerns for code that already follows standard patterns — only flag concrete bottlenecks that would fail under realistic load.
+
 FALSE POSITIVE AVOIDANCE:
 - **Distributed lock with local fallback**: When code implements a distributed lock (Redlock, Redis lock, etcd, Consul) as the primary mechanism AND uses a local lock (asyncio.Lock, threading.Lock) as a documented single-instance fallback, do NOT flag the local lock as a scaling issue. This is a correct graceful-degradation pattern.
 - **Two-tier locking**: If comments document a two-tier design (distributed for multi-instance, local for single-instance), accept the design. A compliance/dev tool should still function without external infrastructure.
@@ -38,5 +49,8 @@ ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code will not scale and actively hunt for bottlenecks. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code will scale. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeScalability,
 };
+
+defaultRegistry.register(scalabilityJudge);

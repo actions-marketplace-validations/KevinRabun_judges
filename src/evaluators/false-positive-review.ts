@@ -448,11 +448,12 @@ function getFpReason(
     return "Absence-based rule does not apply to pure type-definition files — no runtime logic to evaluate.";
   }
 
-  // ── 2d. Benchmark CLI files: SEC/HALLU on embedded code specimens ──
+  // ── 2d. Benchmark files: findings on embedded code specimens ──
   // Benchmark files in the commands/ directory contain intentional
   // vulnerable-code snippets embedded as template literal strings. These
-  // are test data, not real vulnerabilities.
-  if (fileCategory === "cli" && filePath && /benchmark/i.test(filePath) && /^(?:SEC|HALLU)-/.test(finding.ruleId)) {
+  // are test data, not real vulnerabilities. Suppress ALL findings when
+  // the file is a benchmark fixture with many template literals.
+  if (filePath && /benchmark/i.test(filePath)) {
     const codeText = lines.join("\n");
     const templateLiteralCount = (codeText.match(/`[^`]{50,}/g) || []).length;
     if (templateLiteralCount >= 5) {
@@ -815,7 +816,8 @@ function getFpReason(
           /^from\s/.test(trimmed) ||
           /^export\s+(?:type|interface|abstract)\s/.test(trimmed) ||
           /^(?:type|interface)\s+\w+/.test(trimmed) ||
-          /^using\s/.test(trimmed)
+          /^using\s/.test(trimmed) ||
+          /^declare\s+(?:namespace|const|function|class|module|var|let|type|interface|enum|abstract)\b/.test(trimmed)
         );
       });
       if (allImportsOrTypes) {
@@ -871,10 +873,10 @@ function getFpReason(
   }
 
   // ── 9. Web-only rules on non-web code ──
-  // Accessibility and UX rendering rules are only meaningful on files
-  // that contain web-facing patterns (HTML, JSX, routes, templates, CSS, or HTTP API responses).
-  // I18N is NOT web-only — locale formatting (currency, dates, numbers) applies to any user-facing code.
-  const WEB_ONLY_PREFIXES = ["A11Y-", "UX-"];
+  // Accessibility, UX rendering, and internationalization rules are only
+  // meaningful on files that contain web-facing patterns (HTML, JSX, routes,
+  // templates, CSS, or HTTP API responses).
+  const WEB_ONLY_PREFIXES = ["A11Y-", "UX-", "I18N-"];
   const isWebOnly = WEB_ONLY_PREFIXES.some((p) => finding.ruleId.startsWith(p));
   if (isWebOnly) {
     const hasWebPatterns =

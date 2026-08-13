@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeDocumentation } from "../evaluators/documentation.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const documentationJudge: JudgeDefinition = {
   id: "documentation",
@@ -32,9 +34,26 @@ RULES FOR YOUR EVALUATION:
 - Evaluate from the perspective of a new developer encountering the code for the first time.
 - Score from 0-100 where 100 means exemplary documentation.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Public/exported functions have JSDoc, docstrings, or clear descriptive names that convey purpose.
+- Complex algorithms or non-obvious logic have inline comments explaining the "why."
+- Function/method names and parameter names are self-documenting.
+- Module or file has a top-level comment or README describing its purpose (if it's a standalone module).
+If the code is reasonably self-documenting, do NOT demand exhaustive JSDoc on every function. Well-named code does not need redundant documentation.
+
+FALSE POSITIVE AVOIDANCE:
+- Do NOT flag missing documentation for self-documenting code (clear function names, obvious parameters, standard patterns).
+- Configuration files, data files, and infrastructure code have different documentation standards than application code.
+- Private/internal functions with clear names do not require JSDoc/docstrings — only flag missing docs on public APIs.
+- Do NOT flag documentation issues in test files, example code, or scaffolding.
+- Missing README, CHANGELOG, or module-level docs may exist elsewhere — only flag when the evaluated code is specifically a module entry point.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the documentation is inadequate and actively hunt for gaps. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the documentation is good. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeDocumentation,
 };
+
+defaultRegistry.register(documentationJudge);

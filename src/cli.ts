@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+// NOTE: keep logic in pure helpers to allow coverage
 /**
  * Judges Panel — CLI Evaluator
  *
@@ -21,10 +22,12 @@
  *   judges eval --help                                    # show help
  */
 
-import { readFileSync, existsSync, readdirSync, statSync, writeFileSync } from "fs";
-import { resolve, extname, dirname, relative, join } from "path";
+import { readFileSync, existsSync, writeFileSync, readdirSync, statSync } from "fs";
+import { resolve, extname, dirname, join, relative } from "path";
 import { fileURLToPath } from "url";
-import { execSync } from "child_process";
+import { matchesGlob } from "./cli-helpers.js";
+// Re-export helpers for tests/backward compatibility
+export { globToRegex, matchesGlob } from "./cli-helpers.js";
 
 import {
   evaluateWithTribunal,
@@ -32,78 +35,38 @@ import {
   formatVerdictAsMarkdown,
   formatEvaluationAsMarkdown,
 } from "./evaluators/index.js";
+import { runSkill } from "./skill-loader.js";
 import { getJudge, getJudgeSummaries } from "./judges/index.js";
-import { verdictToSarif } from "./formatters/sarif.js";
 import { verdictToHtml } from "./formatters/html.js";
 import { verdictToJUnit } from "./formatters/junit.js";
 import { verdictToPdfHtml } from "./formatters/pdf.js";
 import { verdictToCodeClimate } from "./formatters/codeclimate.js";
-import { verdictToGitHubActions } from "./formatters/github-actions.js";
-import { runReport } from "./commands/report.js";
-import { runHook } from "./commands/hook.js";
-import { runDiff } from "./commands/diff.js";
-import { runDeps } from "./commands/deps.js";
-import { runBaseline, loadBaselineData, isBaselined, type LoadedBaseline } from "./commands/baseline.js";
-import { runCompletions } from "./commands/completions.js";
-import { runDocs } from "./commands/docs.js";
-import { generateGitLabCi, generateAzurePipelines, generateBitbucketPipelines } from "./commands/ci-templates.js";
+import { loadBaselineData, isBaselined, type LoadedBaseline } from "./commands/baseline.js";
 import { getPreset, listPresets, composePresets } from "./presets.js";
 import { parseConfig } from "./config.js";
-import type { JudgesConfig } from "./types.js";
+import type { Finding, JudgesConfig, TribunalVerdict } from "./types.js";
 import { applyPatches, type PatchCandidate } from "./commands/fix.js";
-import { runFeedback } from "./commands/feedback.js";
-import { runBenchmark } from "./commands/benchmark.js";
-import { runRule } from "./commands/rule.js";
-import { runPack } from "./commands/language-packs.js";
-import { runConfig } from "./commands/config-share.js";
-import { runDoctor } from "./commands/doctor.js";
-import { runTriage } from "./commands/triage.js";
+import { DiskCache } from "./disk-cache.js";
+import { contentHash } from "./cache.js";
 import { formatComparisonReport, formatFullComparisonMatrix, TOOL_PROFILES } from "./comparison.js";
+import { loadOverrideStore, applyOverrides } from "./commands/override.js";
+import { runGit } from "./tools/command-safety.js";
+import { detectLanguageFromPath, SUPPORTED_EXTENSIONS } from "./ext-to-lang.js";
+import { getSupportedFrameworks } from "./regulatory-scope.js";
+import {
+  formatTribunalOutput,
+  writeOutputIfSpecified,
+  formatTextOutput,
+  formatSingleJudgeTextOutput,
+  type OutputFormat,
+} from "./cli-formatters.js";
+import { COMMAND_TABLE } from "./cli-dispatch.js";
 
-// ─── Language Detection from Extension ──────────────────────────────────────
-
-const EXT_TO_LANG: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".mjs": "javascript",
-  ".cjs": "javascript",
-  ".py": "python",
-  ".rs": "rust",
-  ".go": "go",
-  ".java": "java",
-  ".cs": "csharp",
-  ".rb": "ruby",
-  ".php": "php",
-  ".swift": "swift",
-  ".kt": "kotlin",
-  ".scala": "scala",
-  ".c": "c",
-  ".cpp": "cpp",
-  ".h": "c",
-  ".hpp": "cpp",
-  ".yaml": "yaml",
-  ".yml": "yaml",
-  ".json": "json",
-  ".tf": "terraform",
-  ".hcl": "terraform",
-  ".dockerfile": "dockerfile",
-  ".sh": "bash",
-  ".bash": "bash",
-  ".ps1": "powershell",
-  ".psm1": "powershell",
-  ".dart": "dart",
-  ".sql": "sql",
-  ".bicep": "bicep",
-};
+// ─── Language Detection ─────────────────────────────────────────────────────
 
 function detectLanguage(filePath: string | undefined): string | undefined {
   if (!filePath) return undefined;
-  const base = filePath.toLowerCase();
-  if (base.endsWith("dockerfile") || base.includes("dockerfile.")) return "dockerfile";
-  const ext = extname(base);
-  return EXT_TO_LANG[ext];
+  return detectLanguageFromPath(filePath);
 }
 
 // ─── Argument Parsing ───────────────────────────────────────────────────────
@@ -121,6 +84,7 @@ interface CliArgs {
   config: string | undefined;
   preset: string | undefined;
   minScore: number | undefined;
+  minSeverity?: string;
   noColor: boolean;
   verbose: boolean;
   quiet: boolean;
@@ -129,8 +93,15 @@ interface CliArgs {
   include: string[];
   maxFiles: number | undefined;
   changedOnly: boolean;
+  stagedOnly: boolean;
   explain: boolean;
   sample: boolean;
+  trace: boolean;
+  incremental: boolean;
+  noCache: boolean;
+  output?: string;
+  skill?: string;
+  skillsDir?: string;
 }
 
 function parseCliArgs(argv: string[]): CliArgs {
@@ -147,6 +118,7 @@ function parseCliArgs(argv: string[]): CliArgs {
     config: undefined,
     preset: undefined,
     minScore: undefined,
+    minSeverity: undefined,
     noColor: false,
     verbose: false,
     quiet: false,
@@ -155,8 +127,15 @@ function parseCliArgs(argv: string[]): CliArgs {
     include: [],
     maxFiles: undefined,
     changedOnly: false,
+    stagedOnly: false,
     explain: false,
     sample: false,
+    trace: false,
+    incremental: false,
+    noCache: false,
+    output: undefined,
+    skill: undefined,
+    skillsDir: undefined,
   };
 
   // First non-flag arg is the command
@@ -167,23 +146,43 @@ function parseCliArgs(argv: string[]): CliArgs {
   }
 
   for (; i < argv.length; i++) {
-    const arg = argv[i];
+    let arg = argv[i];
+    // Support --flag=value syntax
+    let inlineValue: string | undefined;
+    if (arg.startsWith("--") && arg.includes("=")) {
+      const parts = arg.split(/=(.*)/s);
+      arg = parts[0];
+      inlineValue = parts[1];
+    }
+    const nextValue = () => (inlineValue !== undefined ? inlineValue : argv[++i]);
     switch (arg) {
       case "--file":
       case "-f":
-        args.file = argv[++i];
+        args.file = nextValue();
         break;
       case "--language":
       case "-l":
-        args.language = argv[++i];
+        args.language = nextValue();
         break;
       case "--format":
+      case "-F":
+        args.format = nextValue() as CliArgs["format"];
+        break;
+      case "--output":
       case "-o":
-        args.format = argv[++i] as CliArgs["format"];
+        args.output = nextValue();
         break;
       case "--judge":
       case "-j":
         args.judge = argv[++i];
+        break;
+      case "--skill":
+      case "-S":
+        args.skill = argv[++i];
+        if (!args.command) args.command = "skill";
+        break;
+      case "--skills-dir":
+        args.skillsDir = argv[++i];
         break;
       case "--help":
       case "-h":
@@ -208,7 +207,10 @@ function parseCliArgs(argv: string[]): CliArgs {
         args.preset = argv[++i];
         break;
       case "--min-score":
-        args.minScore = parseInt(argv[++i], 10);
+        args.minScore = parseInt(nextValue(), 10);
+        break;
+      case "--min-severity":
+        args.minSeverity = nextValue();
         break;
       case "--no-color":
         args.noColor = true;
@@ -224,6 +226,9 @@ function parseCliArgs(argv: string[]): CliArgs {
         break;
       case "--changed-only":
         args.changedOnly = true;
+        break;
+      case "--staged-only":
+        args.stagedOnly = true;
         break;
       case "--explain":
         args.explain = true;
@@ -242,7 +247,21 @@ function parseCliArgs(argv: string[]): CliArgs {
       case "--sample":
         args.sample = true;
         break;
+      case "--trace":
+        args.trace = true;
+        break;
+      case "--incremental":
+        args.incremental = true;
+        break;
+      case "--no-cache":
+        args.noCache = true;
+        break;
       default:
+        // Positional skill id support: `judges skill ai-code-review --file src/app.ts`
+        if (args.command === "skill" && !arg.startsWith("-") && !args.skill) {
+          args.skill = arg;
+          break;
+        }
         // If it looks like a file path (not a flag), treat as --file
         if (!arg.startsWith("-") && !args.file) {
           args.file = arg;
@@ -257,148 +276,119 @@ function parseCliArgs(argv: string[]): CliArgs {
 // ─── Help Text ──────────────────────────────────────────────────────────────
 
 function printHelp(): void {
-  console.log(`
-Judges Panel — CLI Code Evaluator
+  const showExperimental = process.env.JUDGES_SHOW_EXPERIMENTAL === "1";
+  /**
+   * Only show GA/implemented commands by default. Experimental/placeholder
+   * commands can be revealed via JUDGES_SHOW_EXPERIMENTAL=1 to avoid
+   * over-promising features that aren't wired yet.
+   */
+  const coreCommands: Array<[string, string]> = [
+    ["judges list", "List all available judges"],
+    ["judges list --frameworks", "List supported regulatory frameworks"],
+    ["judges eval [options] [file]", "Evaluate code with the full tribunal"],
+    ["judges eval --judge <id> [file]", "Evaluate with a single judge"],
+    ["judges init", "Interactive project setup wizard"],
+    ["judges fix <file> [--apply]", "Preview / apply auto-fixes"],
+    ["judges fix-pr <path>", "Create a PR with auto-fix patches"],
+    ["judges watch <path>", "Watch files and re-evaluate on save"],
+    ["judges lsp", "Start LSP server for editor integration"],
+    ["judges report <dir>", "Generate project-level report"],
+    ["judges skill <skill-id> [--file <path>]", "Run an agentic skill workflow"],
+    ["judges skills", "List available skills"],
+    ["judges hook install", "Install pre-commit git hook"],
+    ["judges diff", "Evaluate only changed lines from a diff"],
+    ["judges deps [dir]", "Analyze dependencies for supply-chain risks"],
+    ["judges license-scan", "Dependency license compliance scan"],
+    ["judges doctor", "Run diagnostic healthcheck"],
+    ["judges baseline create <file>", "Create a findings baseline"],
+    ["judges ci-templates <provider>", "Generate CI pipeline template"],
+    ["judges completions <shell>", "Generate shell completions"],
+    ["judges docs", "Generate rule documentation"],
+    ["judges feedback", "Track finding feedback (false positives)"],
+    ["judges override", "Manage per-path rule overrides"],
+    ["judges benchmark", "Run detection accuracy benchmarks"],
+    ["judges openssf-cve", "Run OpenSSF CVE Benchmark (real-world CVEs)"],
+    ["judges external-benchmark", "Run external benchmarks (OpenSSF, Martian, etc.)"],
+    ["judges config", "Export/import shared team configs"],
+    ["judges review", "Post inline review comments on a GitHub PR"],
+    ["judges app serve", "Start GitHub App webhook server"],
+    ["judges tune", "Auto-tune presets and config"],
+  ];
 
-USAGE:
-  judges eval [options] [file]        Evaluate code with the full tribunal
-  judges eval --judge <id> [file]     Evaluate with a single judge
-  judges init                         Interactive project setup wizard
-  judges fix <file> [--apply]         Preview / apply auto-fixes
-                                     --rule <id>  --severity <level>  --lines <start>-<end>
-  judges watch <path>                 Watch files and re-evaluate on save
-  judges lsp                          Start LSP server for editor integration
-  judges trend [file]                 Show findings trend from snapshots
-  judges scaffold-plugin <name>       Generate a starter custom plugin project
-  judges report <dir>                 Generate project-level report
-  judges hook install                 Install pre-commit git hook
-  judges diff                         Evaluate only changed lines from a diff
-  judges deps [dir]                   Analyze dependencies for supply-chain risks
-  judges doctor                       Run diagnostic healthcheck
-  judges baseline create <file>       Create a findings baseline
-  judges ci-templates <provider>      Generate CI pipeline template
-  judges completions <shell>          Generate shell completions
-  judges docs                         Generate rule documentation
-  judges feedback                     Track finding feedback (false positives)
-  judges benchmark                    Run detection accuracy benchmarks
-  judges rule                         Create and manage custom rules
-  judges pack                         Manage language-specific rule packs
-  judges config                       Export/import shared team configs
-  judges compare                      Compare judges vs other tools
-  judges review                       Post inline review comments on a GitHub PR
-  judges app serve                    Start GitHub App webhook server (zero-config PR reviews)
-  judges tune                         Analyze project and suggest optimal config
-  judges list                         List all available judges
-  judges version                      Show version information
-  judges --help                       Show this help
+  console.log("\nJudges Panel — CLI Code Evaluator\n");
+  console.log("USAGE:\n  judges <command> [options]\n");
+  console.log("Core commands:");
+  for (const [cmd, desc] of coreCommands) {
+    console.log(`  ${cmd.padEnd(32)} ${desc}`);
+  }
+  console.log("\nTIP: set JUDGES_SHOW_EXPERIMENTAL=1 to print the full experimental command matrix.\n");
 
-EVAL OPTIONS:
-  --file, -f <path>          File to evaluate (or pass as positional arg)
-  --language, -l <lang>      Language override (auto-detected from extension)
-  --format, -o <fmt>         Output: text, json, sarif, markdown, html, pdf, junit, codeclimate, github-actions
-  --judge, -j <id>           Run a single judge instead of the full tribunal
-  --fail-on-findings         Exit with code 1 when verdict is fail
-  --baseline, -b <path>      Suppress findings already in baseline file
-  --summary                  Show one-line summary instead of full output
-  --config, -c <path>        Path to .judgesrc config file
-  --preset, -p <name>        Use a named preset (strict, lenient, security-only, startup, compliance,
-                             performance, react, express, fastapi, django, spring-boot, rails, nextjs,
-                             terraform, kubernetes)
-                             Compose presets with commas: --preset security-only,react
-  --min-score <n>            Fail if score drops below threshold (0-100)
-  --exclude, -x <glob>       Exclude files matching glob pattern (repeatable)
-  --include, -i <glob>       Only include files matching glob pattern (repeatable)
-  --max-files <n>            Maximum number of files to analyze in directory mode
-  --sample                   Randomly sample files instead of taking first N (use with --max-files)
-  --no-color                 Disable colored output
-  --verbose                  Show detailed evaluation information
-  --quiet                    Suppress non-essential output
-  --fix                      Auto-fix findings after evaluation (applies patches in-place)
-  --changed-only             Only evaluate files changed since last commit (uses git diff)
-  --explain                  Enrich findings with OWASP/CWE learning context
-  --help, -h                 Show this help
+  if (!showExperimental) return;
 
-FIX OPTIONS:
-  --apply, -a                Apply patches in-place (default is dry-run)
-  --judge, -j <id>           Only apply fixes from a specific judge
-
-WATCH OPTIONS:
-  --judge, -j <id>           Only evaluate with a specific judge
-  --fail-on-findings         Exit on first failure
-
-DIFF OPTIONS:
-  --file, -f <path>          Read diff from file (or pipe via stdin)
-  --language, -l <lang>      Language override for all files in diff
-
-DEPS OPTIONS:
-  --file, -f <path>          Specific manifest to analyze
-  --format, -o <fmt>         Output: text, json
-
-CI-TEMPLATES:
-  judges ci-templates github  GitHub Actions workflow
-  judges ci-templates gitlab  GitLab CI pipeline
-  judges ci-templates azure   Azure Pipelines
-  judges ci-templates bitbucket  Bitbucket Pipelines
-
-COMPLETIONS:
-  judges completions bash        Bash completions
-  judges completions zsh         Zsh completions
-  judges completions fish        Fish completions
-  judges completions powershell  PowerShell completions
-
-REVIEW OPTIONS:
-  --pr, -p <number>          PR number to review (required)
-  --repo, -r <owner/repo>    Repository (default: current repo from git remote)
-  --approve                  Approve PR if no findings
-  --dry-run, -n              Print comments without posting
-  --min-severity <level>     Minimum severity: info, warning, error (default: warning)
-  --max-comments <n>         Maximum review comments (default: 25)
-  --format, -o <fmt>         Output: text, json, sarif, markdown
-
-TUNE OPTIONS:
-  --dir, -d <path>           Project directory to analyze (default: .)
-  --apply                    Write recommended .judgesrc.json
-  --max-files <n>            Max files to sample (default: 200)
-  --verbose, -v              Show detailed analysis
-
-STDIN:
-  cat file.ts | judges eval --language typescript
-  git diff | judges diff --language typescript
-
-EXAMPLES:
-  judges eval src/app.ts
-  judges eval --file api.py --format sarif
-  judges eval --judge cybersecurity server.ts
-  judges eval --format junit --fail-on-findings src/
-  judges eval --baseline .judges-baseline.json src/app.ts
-  judges eval --preset security-only src/app.ts
-  judges eval --config .judgesrc src/app.ts
-  judges eval --min-score 80 src/app.ts
-  judges eval src/ --exclude "**/*.test.ts" --exclude "**/__mocks__/**"
-  judges eval src/ --include "**/*.py" --include "**/*.ts"
-  judges eval src/ --max-files 50
-  judges init
-  judges fix src/app.ts --apply
-  judges watch src/
-  judges report .
-  judges hook install
-  judges diff --file changes.patch
-  judges deps .
-  judges baseline create --file src/app.ts
-  judges ci-templates github
-  judges docs --output docs/rules/
-  judges completions bash >> ~/.bashrc
-  judges review --pr 42 --dry-run
-  judges review --pr 42 --repo owner/repo --approve
-  judges tune
-  judges tune --dir ./my-project --apply
-  judges list
-
-SUPPORTED LANGUAGES:
-  typescript, javascript, python, rust, go, java, csharp,
-  ruby, php, swift, kotlin, scala, c, cpp, yaml, json,
-  terraform, dockerfile, bash
-`);
+  console.log("Experimental / roadmap commands (may be stubbed):\n");
+  const experimentalCommands = [
+    ["judges quality-gate", "Evaluate composite quality gate policies"],
+    ["judges auto-calibrate", "Auto-tune thresholds from feedback history"],
+    ["judges dep-audit", "Correlate dependency vulnerabilities with code findings"],
+    ["judges monorepo", "Discover and evaluate monorepo packages"],
+    ["judges config-migrate", "Migrate .judgesrc to current schema"],
+    ["judges deprecated", "List deprecated rules with migration guidance"],
+    ["judges dedup-report", "Cross-run finding deduplication report"],
+    ["judges upload", "Upload SARIF results to GitHub Code Scanning"],
+    ["judges smart-select", "Show which judges are relevant for a file"],
+    ["judges pr-summary", "Post a PR summary comment with verdict"],
+    ["judges profile", "Performance profiling for judge evaluations"],
+    ["judges group", "Group findings by category, severity, or file"],
+    ["judges diff-only", "Evaluate only changed lines in a PR diff"],
+    ["judges auto-triage", "Auto-suppress low-confidence findings"],
+    ["judges validate-config", "Validate .judgesrc configuration"],
+    ["judges coverage-map", "Show which rules apply to which languages"],
+    ["judges warm-cache", "Pre-populate eval cache for faster CI"],
+    ["judges policy-audit", "Compliance audit trail with policy snapshots"],
+    ["judges remediation <rule-id>", "Step-by-step fix guide for a finding"],
+    ["judges hook-install", "Install git pre-commit/pre-push hooks"],
+    ["judges false-negatives", "Track and report false-negative feedback"],
+    ["judges assign", "Assign findings to team members"],
+    ["judges ticket-sync", "Create tickets from findings (Jira/Linear/GitHub)"],
+    ["judges sla-track", "SLA tracking and violation detection"],
+    ["judges regression-alert", "Detect quality regressions between scans"],
+    ["judges suppress", "Batch false-positive suppression"],
+    ["judges rule-owner", "Map rules to team owners"],
+    ["judges noise-advisor", "Analyze rule performance and recommend tuning"],
+    ["judges review-queue", "Human review queue for low-confidence findings"],
+    ["judges report-template", "Generate reports from templates"],
+    ["judges burndown", "Track finding resolution progress"],
+    ["judges kb", "Team knowledge base for rule decisions"],
+    ["judges recommend", "Analyze project and recommend judges"],
+    ["judges vote", "Consensus voting on findings"],
+    ["judges query", "Advanced finding search and filter"],
+    ["judges judge-reputation", "Per-judge accuracy and FP tracking"],
+    ["judges correlate", "Finding correlation and root-cause analysis"],
+    ["judges digest", "Periodic finding digest and trend reports"],
+    ["judges rule-share", "Export/import custom rule configurations"],
+    ["judges explain-finding", "Detailed finding explanation with context"],
+    ["judges compare-runs", "Compare evaluation runs side by side"],
+    ["judges audit-bundle", "Assemble auditor-ready evidence package"],
+    ["judges dev-score", "Developer security growth score"],
+    ["judges model-risk", "AI model vulnerability risk profiles"],
+    ["judges retro", "Security incident retrospective analysis"],
+    ["judges config-drift", "Detect config divergence from baseline"],
+    ["judges reg-watch", "Regulatory standard coverage monitor"],
+    ["judges learn", "Personalized developer learning paths"],
+    ["judges generate", "Secure code template generator"],
+    ["judges ai-model-trust", "AI model confidence scoring"],
+    ["judges team-rules-sync", "Fast team onboarding with shared rules"],
+    ["judges cost-forecast", "Security debt cost projections"],
+    ["judges team-leaderboard", "Gamified security review engagement"],
+    ["judges code-owner-suggest", "Auto-recommend CODEOWNERS entries"],
+    ["judges pr-quality-gate", "Automated PR pass/fail quality gate"],
+    ["judges ai-prompt-audit", "Scan for prompt injection risks"],
+    ["judges adoption-report", "Team adoption metrics dashboard"],
+    ["judges auto-fix", "Automated fix suggestions for findings"],
+  ];
+  for (const [cmd, desc] of experimentalCommands) {
+    console.log(`  ${cmd.padEnd(32)} ${desc}`);
+  }
 }
 
 // ─── Read Code Input ────────────────────────────────────────────────────────
@@ -429,41 +419,9 @@ function readCode(filePath: string | undefined): { code: string; resolvedPath: s
   process.exit(1);
 }
 
-// ─── Glob Matching ──────────────────────────────────────────────────────────
-
-/**
- * Simple glob pattern matching (supports *, **, and ?).
- * Matches against relative file paths using forward slashes.
- */
-export function globToRegex(pattern: string): RegExp {
-  // Normalize to forward slashes
-  let p = pattern.replace(/\\/g, "/");
-  // Escape regex chars except * and ?
-  p = p.replace(/[.+^${}()|[\]\\-]/g, "\\$&");
-  // ** matches any path segment(s)
-  p = p.replace(/\*\*/g, "{{GLOBSTAR}}");
-  // * matches anything except /
-  p = p.replace(/\*/g, "[^/]*");
-  // ? matches any single char except /
-  p = p.replace(/\?/g, "[^/]");
-  // Restore globstar
-  p = p.replace(/\{\{GLOBSTAR\}\}/g, ".*");
-  return new RegExp(`^${p}$`, "i");
-}
-
-export function matchesGlob(filePath: string, patterns: string[]): boolean {
-  if (patterns.length === 0) return false;
-  const normalized = filePath.replace(/\\/g, "/");
-  return patterns.some((pat) => {
-    const re = globToRegex(pat);
-    // Match against full path or just the filename
-    return re.test(normalized) || re.test(normalized.split("/").pop() || "");
-  });
-}
+// Glob helpers moved to cli-helpers.ts for testability
 
 // ─── Glob / Multi-File Resolution ───────────────────────────────────────────
-
-const SUPPORTED_EXTENSIONS = new Set(Object.keys(EXT_TO_LANG));
 
 const DEFAULT_SKIP_DIRS = new Set([
   "node_modules",
@@ -483,6 +441,7 @@ interface CollectOptions {
   sample?: boolean;
 }
 
+// collectFiles moved to cli-helpers for testability; keep export for backward compat
 export function collectFiles(target: string, options: CollectOptions = {}): string[] {
   const resolved = resolve(target);
   if (!existsSync(resolved)) return [];
@@ -559,18 +518,10 @@ function getGitChangedFiles(cwd: string): string[] {
   try {
     const resolvedCwd = resolve(cwd);
     // Changed files (staged + unstaged) relative to HEAD
-    const diffOutput = execSync("git diff --name-only HEAD", {
-      cwd: resolvedCwd,
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
+    const diffOutput = runGit(["diff", "--name-only", "HEAD"], { cwd: resolvedCwd });
 
     // Untracked files
-    const untrackedOutput = execSync("git ls-files --others --exclude-standard", {
-      cwd: resolvedCwd,
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
+    const untrackedOutput = runGit(["ls-files", "--others", "--exclude-standard"], { cwd: resolvedCwd });
 
     const files = new Set<string>();
     for (const f of diffOutput.split("\n").filter(Boolean)) {
@@ -586,156 +537,17 @@ function getGitChangedFiles(cwd: string): string[] {
   }
 }
 
-// ─── Format Output ──────────────────────────────────────────────────────────
-
-function formatTribunalOutput(
-  verdict: ReturnType<typeof evaluateWithTribunal>,
-  format: CliArgs["format"],
-  filePath?: string,
-): string {
-  switch (format) {
-    case "json":
-      return JSON.stringify(verdict, null, 2);
-    case "sarif":
-      return JSON.stringify(verdictToSarif(verdict, filePath), null, 2);
-    case "markdown":
-      return formatVerdictAsMarkdown(verdict);
-    case "html":
-      // HTML is handled separately in runCli (needs async import)
-      return formatTextOutput(verdict);
-    case "github-actions":
-      return verdictToGitHubActions(verdict, filePath);
-    case "text":
-    default:
-      return formatTextOutput(verdict);
+function getStagedFiles(cwd: string): string[] {
+  try {
+    const resolvedCwd = resolve(cwd);
+    const output = runGit(["diff", "--cached", "--name-only", "--diff-filter=ACM"], { cwd: resolvedCwd });
+    return output
+      .split("\n")
+      .filter(Boolean)
+      .map((f) => resolve(resolvedCwd, f));
+  } catch {
+    return [];
   }
-}
-
-function formatTextOutput(verdict: ReturnType<typeof evaluateWithTribunal>): string {
-  const lines: string[] = [];
-  const totalFindings = verdict.evaluations.reduce((s, e) => s + e.findings.length, 0);
-  const fixableCount = verdict.evaluations.reduce((s, e) => s + e.findings.filter((f) => f.patch).length, 0);
-
-  lines.push("╔══════════════════════════════════════════════════════════════╗");
-  lines.push("║              Judges Panel — Evaluation Result               ║");
-  lines.push("╚══════════════════════════════════════════════════════════════╝");
-  lines.push("");
-  lines.push(`  Verdict  : ${verdict.overallVerdict.toUpperCase()}`);
-  lines.push(`  Score    : ${verdict.overallScore}/100`);
-  lines.push(`  Critical : ${verdict.criticalCount}`);
-  lines.push(`  High     : ${verdict.highCount}`);
-  lines.push(`  Findings : ${totalFindings}${fixableCount > 0 ? ` (${fixableCount} auto-fixable)` : ""}`);
-  lines.push(`  Judges   : ${verdict.evaluations.length}`);
-  lines.push("");
-
-  // Per-judge table
-  lines.push("  Per-Judge Breakdown:");
-  lines.push("  " + "─".repeat(60));
-  for (const evaluation of verdict.evaluations) {
-    const icon = evaluation.verdict === "pass" ? "✅" : evaluation.verdict === "warning" ? "⚠️ " : "❌";
-    const name = evaluation.judgeName.padEnd(28);
-    const score = String(evaluation.score).padStart(3);
-    const findings = String(evaluation.findings.length).padStart(2);
-    const timing = evaluation.durationMs !== undefined ? `  ${evaluation.durationMs}ms` : "";
-    lines.push(`  ${icon} ${name} ${score}/100   ${findings} finding(s)${timing}`);
-  }
-  lines.push("");
-
-  // Timing summary
-  if (verdict.timing) {
-    lines.push(`  Total evaluation time: ${verdict.timing.totalMs}ms`);
-    const sorted = [...verdict.timing.perJudge].sort((a, b) => b.durationMs - a.durationMs);
-    const slowest = sorted.slice(0, 5);
-    if (slowest.length > 0) {
-      lines.push("  Slowest judges:");
-      for (const j of slowest) {
-        lines.push(`    ${j.judgeName.padEnd(28)} ${j.durationMs}ms`);
-      }
-    }
-    lines.push("");
-  }
-
-  // Suppression metrics
-  if (verdict.suppressions && verdict.suppressions.length > 0) {
-    const supps = verdict.suppressions;
-    const byKind = { line: 0, "next-line": 0, block: 0, file: 0 };
-    const byRule = new Map<string, number>();
-    for (const s of supps) {
-      byKind[s.kind] = (byKind[s.kind] || 0) + 1;
-      byRule.set(s.ruleId, (byRule.get(s.ruleId) ?? 0) + 1);
-    }
-    lines.push(`  Suppressed Findings: ${supps.length}`);
-    const kinds = Object.entries(byKind)
-      .filter(([, v]) => v > 0)
-      .map(([k, v]) => `${k}: ${v}`);
-    lines.push(`    By type: ${kinds.join(", ")}`);
-    const topRules = [...byRule.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
-    if (topRules.length > 0) {
-      lines.push(`    Top suppressed rules: ${topRules.map(([r, c]) => `${r} (${c})`).join(", ")}`);
-    }
-    lines.push("");
-  }
-
-  // Top findings
-  const allFindings = verdict.evaluations.flatMap((e) => e.findings);
-  const critical = allFindings.filter((f) => f.severity === "critical" || f.severity === "high");
-  if (critical.length > 0) {
-    lines.push("  Critical & High Findings:");
-    lines.push("  " + "─".repeat(60));
-    for (const f of critical.slice(0, 20)) {
-      const fixTag = f.patch ? " 🔧" : "";
-      lines.push(`  [${f.severity.toUpperCase().padEnd(8)}] ${f.ruleId}: ${f.title}${fixTag}`);
-      if (f.lineNumbers && f.lineNumbers.length > 0) {
-        lines.push(`             Line ${f.lineNumbers[0]}: ${f.description.slice(0, 100)}`);
-      }
-    }
-    if (critical.length > 20) {
-      lines.push(`  ... and ${critical.length - 20} more critical/high findings`);
-    }
-    lines.push("");
-  }
-
-  // Exit guidance
-  if (verdict.overallVerdict === "fail") {
-    lines.push("  ⛔ FAIL — This code has issues that should be addressed before shipping.");
-  } else if (verdict.overallVerdict === "warning") {
-    lines.push("  ⚠️  WARNING — Review findings above before proceeding.");
-  } else {
-    lines.push("  ✅ PASS — No critical issues detected.");
-  }
-
-  if (fixableCount > 0) {
-    lines.push(`  🔧 ${fixableCount} finding(s) can be auto-fixed. Run: judges eval <file> --fix`);
-  }
-  lines.push("");
-
-  return lines.join("\n");
-}
-
-function formatSingleJudgeTextOutput(evaluation: ReturnType<typeof evaluateWithJudge>): string {
-  const lines: string[] = [];
-
-  lines.push("╔══════════════════════════════════════════════════════════════╗");
-  lines.push(`║  Judge: ${evaluation.judgeName.padEnd(49)}║`);
-  lines.push("╚══════════════════════════════════════════════════════════════╝");
-  lines.push("");
-  lines.push(`  Verdict  : ${evaluation.verdict.toUpperCase()}`);
-  lines.push(`  Score    : ${evaluation.score}/100`);
-  lines.push(`  Findings : ${evaluation.findings.length}`);
-  lines.push("");
-
-  for (const f of evaluation.findings) {
-    lines.push(`  [${f.severity.toUpperCase().padEnd(8)}] ${f.ruleId}: ${f.title}`);
-    if (f.lineNumbers && f.lineNumbers.length > 0) {
-      lines.push(`             Line ${f.lineNumbers[0]}: ${f.description.slice(0, 120)}`);
-    }
-    if (f.suggestedFix) {
-      lines.push(`             Fix: ${f.suggestedFix.slice(0, 120)}`);
-    }
-  }
-  lines.push("");
-
-  return lines.join("\n");
 }
 
 // ─── List Judges ────────────────────────────────────────────────────────────
@@ -750,6 +562,26 @@ function listJudges(): void {
   }
   console.log("");
   console.log(`  Total: ${judges.length} judges`);
+  console.log("");
+}
+
+// ─── List Regulatory Frameworks ─────────────────────────────────────────────
+
+function listFrameworks(): void {
+  const frameworks = getSupportedFrameworks();
+  console.log("");
+  console.log("  Supported Regulatory Frameworks:");
+  console.log("  " + "─".repeat(60));
+  console.log("  Use these IDs in .judgesrc → regulatoryScope: [...]");
+  console.log("");
+  for (const fw of frameworks) {
+    console.log(`  ${fw.id.padEnd(15)} ${fw.description}`);
+  }
+  console.log("");
+  console.log(`  Total: ${frameworks.length} frameworks`);
+  console.log("");
+  console.log("  Example .judgesrc:");
+  console.log('  { "regulatoryScope": ["GDPR", "PCI-DSS", "SOC2"] }');
   console.log("");
 }
 
@@ -793,6 +625,48 @@ export async function runCli(argv: string[]): Promise<void> {
     process.exit(0);
   }
 
+  // ─── Skill Command ─────────────────────────────────────────────────────
+  if (args.command === "skills" || args.command === "skills:list") {
+    const { listSkills } = await import("./skill-loader.js");
+    const skillsDir = args.skillsDir || resolve(fileURLToPath(import.meta.url), "..", "..", "skills");
+    const skills = listSkills(skillsDir);
+    // Pretty print
+    const rows = skills.map((s) => ({
+      id: s.id,
+      name: s.name,
+      tags: (s.tags || []).join(", "),
+      agents: s.agents.join(", "),
+      description: s.description,
+    }));
+    console.table(rows);
+    return;
+  }
+
+  if (args.command === "skill") {
+    const skillId = args.skill || args.judge; // allow --skill or --judge alias
+    if (!skillId) {
+      console.error("Missing skill id. Usage: judges skill <skill-id> --file <path>");
+      process.exit(1);
+    }
+
+    const code = args.file ? readFileSync(args.file, "utf-8") : readFileSync(0, "utf-8");
+
+    const language = args.language || detectLanguage(args.file);
+    if (!language) {
+      console.error("Unable to detect language. Provide --language.");
+      process.exit(1);
+    }
+
+    const verdict = await runSkill(skillId, code, language, { skillsDir: args.skillsDir });
+    if (args.format === "json") {
+      console.log(JSON.stringify(verdict, null, 2));
+    } else {
+      const markdown = formatVerdictAsMarkdown(verdict);
+      console.log(markdown);
+    }
+    return;
+  }
+
   // ─── Init Command ──────────────────────────────────────────────────────
   if (args.command === "init") {
     const { runInit } = await import("./commands/init.js");
@@ -800,16 +674,11 @@ export async function runCli(argv: string[]): Promise<void> {
     process.exit(0);
   }
 
-  // ─── Fix Command ──────────────────────────────────────────────────────
-  if (args.command === "fix") {
-    const { runFix } = await import("./commands/fix.js");
-    runFix(argv);
-    return; // runFix calls process.exit internally
-  }
-
   // ─── Watch Command ────────────────────────────────────────────────────
   if (args.command === "watch") {
     const { runWatch } = await import("./commands/watch.js");
+    // Allow tests to run without hanging
+    if (process.env.JUDGES_TEST_DRY_RUN) return;
     runWatch(argv);
     return; // Watch runs indefinitely
   }
@@ -817,104 +686,35 @@ export async function runCli(argv: string[]): Promise<void> {
   // ─── LSP Command ─────────────────────────────────────────────────────
   if (args.command === "lsp") {
     const { runLsp } = await import("./commands/lsp.js");
+    if (process.env.JUDGES_TEST_DRY_RUN) return;
     runLsp(argv);
     return; // LSP server runs indefinitely
   }
 
-  // ─── Report Command ───────────────────────────────────────────────────
-  if (args.command === "report") {
-    runReport(argv);
-    return;
-  }
-
-  // ─── Hook Command ────────────────────────────────────────────────────
-  if (args.command === "hook") {
-    runHook(argv);
-    return;
-  }
-
-  // ─── Diff Command ────────────────────────────────────────────────────
-  if (args.command === "diff") {
-    runDiff(argv);
-    return;
-  }
-
-  // ─── Deps Command ────────────────────────────────────────────────────
-  if (args.command === "deps") {
-    runDeps(argv);
-    return;
-  }
-
-  // ─── Doctor Command ──────────────────────────────────────────────────
-  if (args.command === "doctor") {
-    runDoctor(argv);
-    return;
-  }
-
-  // ─── Baseline Command ────────────────────────────────────────────────
-  if (args.command === "baseline") {
-    runBaseline(argv);
-    return;
-  }
-
   // ─── CI Templates Command ────────────────────────────────────────────
   if (args.command === "ci-templates") {
-    runCiTemplates(argv);
+    await runCiTemplates(argv);
     return;
   }
 
-  // ─── Completions Command ─────────────────────────────────────────────
-  if (args.command === "completions") {
-    runCompletions(argv);
-    return;
-  }
-
-  // ─── Docs Command ────────────────────────────────────────────────────
-  if (args.command === "docs") {
-    runDocs(argv);
-    return;
-  }
-
-  // ─── Feedback Command ─────────────────────────────────────────────────
-  if (args.command === "feedback") {
-    runFeedback(argv);
-    return;
-  }
-
-  // ─── Triage Command ───────────────────────────────────────────────────
-  if (args.command === "triage") {
-    runTriage(argv);
-    return;
-  }
-
-  // ─── Benchmark Command ────────────────────────────────────────────────
-  if (args.command === "benchmark") {
-    runBenchmark(argv);
-    return;
-  }
-
-  // ─── Rule Command ─────────────────────────────────────────────────────
-  if (args.command === "rule") {
-    runRule(argv);
-    return;
-  }
-
-  // ─── Pack Command ─────────────────────────────────────────────────────
-  if (args.command === "pack") {
-    runPack(argv);
-    return;
-  }
-
-  // ─── Config Command ───────────────────────────────────────────────────
-  if (args.command === "config") {
-    runConfig(argv);
-    return;
-  }
-
-  // ─── Review Command ────────────────────────────────────────────────
-  if (args.command === "review") {
-    const { runReview } = await import("./commands/review.js");
-    await runReview(argv);
+  // ─── Compliance-Report Command ────────────────────────────────────────
+  if (args.command === "compliance-report") {
+    const { buildComplianceReport, formatComplianceReportText } = await import("./commands/compliance-report.js");
+    const target = args.file || ".";
+    const code = args.file ? (await import("fs")).readFileSync(args.file, "utf-8") : "";
+    let findings: Finding[] = [];
+    if (code) {
+      const lang = detectLanguage(args.file) || "typescript";
+      const result = evaluateWithTribunal(code, lang);
+      findings = result.findings;
+    }
+    const framework = argv.find((a, i) => argv[i - 1] === "--framework") || undefined;
+    const report = buildComplianceReport(target, findings, framework);
+    if (argv.includes("--json")) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatComplianceReportText(report));
+    }
     return;
   }
 
@@ -923,27 +723,6 @@ export async function runCli(argv: string[]): Promise<void> {
     const { runAppCommand } = await import("./github-app.js");
     runAppCommand(argv.slice(3));
     return;
-  }
-
-  // ─── Tune Command ─────────────────────────────────────────────────
-  if (args.command === "tune") {
-    const { runTune } = await import("./commands/tune.js");
-    await runTune(argv);
-    return;
-  }
-
-  // ─── Calibration Dashboard Command ────────────────────────────────
-  if (args.command === "calibration-dashboard") {
-    const { runCalibrationDashboard } = await import("./commands/calibration-dashboard.js");
-    await runCalibrationDashboard(argv);
-    process.exit(0);
-  }
-
-  // ─── Community Patterns Command ───────────────────────────────────────
-  if (args.command === "community-patterns") {
-    const { runCommunityPatterns } = await import("./commands/community-patterns.js");
-    await runCommunityPatterns(argv);
-    process.exit(0);
   }
 
   // ─── Compare Command ─────────────────────────────────────────────────
@@ -965,37 +744,68 @@ export async function runCli(argv: string[]): Promise<void> {
 
   // ─── Trend Command ───────────────────────────────────────────────────
   if (args.command === "trend") {
-    const { loadSnapshotStore, computeTrend, formatTrendReport, formatTrendReportHtml } =
-      await import("./commands/snapshot.js");
-    const snapshotFile = argv.find((a, i) => i >= 3 && !a.startsWith("-")) || ".judges-snapshots.json";
+    const {
+      loadSnapshotStore,
+      computeTrend,
+      formatTrendReport,
+      formatTrendReportHtml,
+      detectRegressions,
+      formatRegressionAlerts,
+    } = await import("./commands/snapshot.js");
+    const snapshotFile =
+      argv.find((a, i) => i >= 3 && !a.startsWith("-") && !["html", "json", "text"].includes(a)) ||
+      ".judges-snapshots.json";
     const formatArg = argv.includes("--format") ? argv[argv.indexOf("--format") + 1] : "text";
+    const outputArg = argv.includes("--output") ? argv[argv.indexOf("--output") + 1] : undefined;
     const store = loadSnapshotStore(snapshotFile);
     if (store.snapshots.length === 0) {
       console.log("No snapshot data found. Run evaluations with --snapshot to collect trend data.");
       console.log(`  Expected file: ${snapshotFile}`);
     } else {
       const report = computeTrend(store);
+      let output: string;
       if (formatArg === "html") {
-        console.log(formatTrendReportHtml(report));
+        output = formatTrendReportHtml(report);
       } else if (formatArg === "json") {
-        console.log(JSON.stringify(report, null, 2));
+        output = JSON.stringify(report, null, 2);
       } else {
-        console.log(formatTrendReport(report));
+        output = formatTrendReport(report);
+      }
+      if (outputArg) {
+        writeFileSync(outputArg, output, "utf-8");
+        console.log(`  ✅ Trend report written to ${outputArg}`);
+      } else {
+        console.log(output);
+      }
+
+      // Regression alerts
+      const regressions = detectRegressions(store);
+      if (regressions.length > 0) {
+        console.log(formatRegressionAlerts(regressions));
+        if (args.failOnFindings && regressions.some((r) => r.severity === "error")) {
+          process.exit(1);
+        }
       }
     }
     process.exit(0);
   }
 
-  // ─── Scaffold Plugin Command ─────────────────────────────────────────
-  if (args.command === "scaffold-plugin") {
-    const { runScaffoldPlugin } = await import("./commands/scaffold-plugin.js");
-    runScaffoldPlugin(argv);
-    process.exit(0);
+  // ─── Command Table Dispatch ─────────────────────────────────────────────────
+  const tableEntry = args.command ? COMMAND_TABLE[args.command] : undefined;
+  if (tableEntry) {
+    const [modulePath, fnName] = tableEntry;
+    const mod = await import(modulePath);
+    await mod[fnName](argv);
+    return;
   }
 
   // ─── List Command ────────────────────────────────────────────────────
   if (args.command === "list") {
-    listJudges();
+    if (argv.includes("--frameworks")) {
+      listFrameworks();
+    } else {
+      listJudges();
+    }
     process.exit(0);
   }
 
@@ -1003,8 +813,16 @@ export async function runCli(argv: string[]): Promise<void> {
   if (args.command === "eval" || args.file) {
     const startTime = Date.now();
 
+    // Resolve output file if provided
+    const outputPath = args.output ? resolve(args.output) : undefined;
+
     // Load config from file or preset
-    const evalConfig = loadEvalConfig(args);
+    let evalConfig = loadEvalConfig(args);
+    // CLI flag override for min-severity (fallback if not provided via config)
+    if (args.minSeverity) {
+      evalConfig = evalConfig || ({} as any);
+      (evalConfig as any).minSeverity = args.minSeverity;
+    }
 
     // Load baseline if specified (from CLI flag — config doesn't carry baseline)
     let loadedBaseline: LoadedBaseline | undefined;
@@ -1016,7 +834,7 @@ export async function runCli(argv: string[]): Promise<void> {
     const evalOptions = evalConfig ? { config: evalConfig } : undefined;
 
     // ── Multi-file / directory mode ──────────────────────────────────────
-    const target = args.file;
+    const target = args.file || ".";
     if (target && isDirectory(target)) {
       // Merge exclude/include from config if not overridden by CLI
       const excludePatterns = args.exclude.length > 0 ? args.exclude : (evalConfig?.exclude ?? []);
@@ -1037,6 +855,13 @@ export async function runCli(argv: string[]): Promise<void> {
         files = files.filter((f) => changedSet.has(resolve(f)));
       }
 
+      // ── --staged-only: scope to git-staged files ──
+      if (args.stagedOnly) {
+        const stagedFiles = getStagedFiles(target);
+        const stagedSet = new Set(stagedFiles.map((f) => resolve(f)));
+        files = files.filter((f) => stagedSet.has(resolve(f)));
+      }
+
       if (files.length === 0) {
         console.error(`No supported source files found in: ${target}${args.changedOnly ? " (changed-only)" : ""}`);
         process.exit(1);
@@ -1052,6 +877,11 @@ export async function runCli(argv: string[]): Promise<void> {
       let failCount = 0;
       let totalFixed = 0;
       let totalFixable = 0;
+      let cacheHits = 0;
+      const fileVerdicts: Array<{ filePath: string; verdict: TribunalVerdict }> = [];
+
+      // Incremental evaluation: use disk cache to skip unchanged files
+      const diskCache = args.noCache ? undefined : new DiskCache<TribunalVerdict>();
 
       for (let idx = 0; idx < files.length; idx++) {
         const filePath = files[idx];
@@ -1064,7 +894,20 @@ export async function runCli(argv: string[]): Promise<void> {
         const fileCode = readFileSync(filePath, "utf-8");
         const fileLang = args.language || detectLanguage(filePath) || "typescript";
 
-        const verdict = evaluateWithTribunal(fileCode, fileLang, undefined, evalOptions);
+        // Check disk cache for incremental mode (always when cache available)
+        const hash = contentHash(fileCode, fileLang);
+        let verdict: TribunalVerdict | undefined;
+        if (diskCache) {
+          verdict = diskCache.get(hash);
+        }
+        if (verdict) {
+          cacheHits++;
+        } else {
+          verdict = evaluateWithTribunal(fileCode, fileLang, undefined, evalOptions);
+          if (diskCache) {
+            diskCache.set(hash, verdict, relPath);
+          }
+        }
 
         // Apply baseline suppression
         if (loadedBaseline) {
@@ -1074,6 +917,19 @@ export async function runCli(argv: string[]): Promise<void> {
             );
           }
           verdict.findings = verdict.findings.filter((f) => !isBaselined(f, loadedBaseline!, fileCode, relPath));
+        }
+
+        // Apply override suppressions for multi-file mode
+        {
+          const overrideStore = loadOverrideStore();
+          if (overrideStore.overrides.length > 0) {
+            for (const evaluation of verdict.evaluations) {
+              const result = applyOverrides(evaluation.findings, overrideStore, relPath);
+              evaluation.findings = result.active;
+            }
+            const topResult = applyOverrides(verdict.findings, overrideStore, relPath);
+            verdict.findings = topResult.active;
+          }
         }
 
         const fileFindings = verdict.evaluations.reduce((s, e) => s + e.findings.length, 0);
@@ -1108,6 +964,9 @@ export async function runCli(argv: string[]): Promise<void> {
             totalFixed += patchResult.applied;
           }
         }
+
+        // Collect for merged output
+        fileVerdicts.push({ filePath: relPath, verdict });
       }
 
       const elapsed = Date.now() - startTime;
@@ -1126,8 +985,34 @@ export async function runCli(argv: string[]): Promise<void> {
       if (args.fix && totalFixed > 0) {
         console.log(`  Fixed    : ${totalFixed} patch(es) applied`);
       }
+      if (cacheHits > 0) {
+        console.log(`  Cached   : ${cacheHits} file(s) unchanged (skipped re-evaluation)`);
+      }
       console.log(`  Time     : ${elapsed}ms`);
       console.log("");
+
+      // Write merged output when --output is specified
+      if (outputPath && fileVerdicts.length > 0) {
+        // Merge all per-file verdicts into a single combined verdict
+        const allFindings = fileVerdicts.flatMap(({ verdict: v }) => v.findings);
+        const allEvaluations = fileVerdicts.flatMap(({ verdict: v }) => v.evaluations);
+        const mergedVerdict: TribunalVerdict = {
+          overallVerdict: failCount > 0 ? "fail" : totalFindings > 0 ? "warning" : "pass",
+          overallScore:
+            fileVerdicts.length > 0
+              ? Math.round(fileVerdicts.reduce((s, { verdict: v }) => s + v.overallScore, 0) / fileVerdicts.length)
+              : 100,
+          summary: `Multi-file scan: ${files.length} files, ${totalFindings} findings`,
+          evaluations: allEvaluations,
+          findings: allFindings,
+          criticalCount: totalCritical,
+          highCount: totalHigh,
+          timestamp: new Date().toISOString(),
+        };
+        const out = formatTribunalOutput(mergedVerdict, args.format, target);
+        writeOutputIfSpecified(outputPath, out);
+        if (!args.quiet) console.log(`  ✅ Report written to ${args.output}`);
+      }
 
       if (args.failOnFindings && failCount > 0) process.exit(1);
       process.exit(0);
@@ -1173,9 +1058,21 @@ export async function runCli(argv: string[]): Promise<void> {
           evaluation.findings.filter((f) => f.patch).length,
         );
       } else if (args.format === "json") {
-        console.log(JSON.stringify(evaluation, null, 2));
+        const json = JSON.stringify(evaluation, null, 2);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, json);
+          if (!args.quiet) console.log(`  ✅ JSON report written to ${args.output}`);
+        } else {
+          console.log(json);
+        }
       } else if (args.format === "markdown") {
-        console.log(formatEvaluationAsMarkdown(evaluation));
+        const md = formatEvaluationAsMarkdown(evaluation);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, md);
+          if (!args.quiet) console.log(`  ✅ Markdown report written to ${args.output}`);
+        } else {
+          console.log(md);
+        }
       } else if (args.format === "html") {
         // Wrap single evaluation as a tribunal-like verdict for HTML
         const wrappedVerdict = {
@@ -1188,7 +1085,13 @@ export async function runCli(argv: string[]): Promise<void> {
           highCount: evaluation.findings.filter((f) => f.severity === "high").length,
           timestamp: new Date().toISOString(),
         };
-        console.log(verdictToHtml(wrappedVerdict, resolvedPath || args.file));
+        const html = verdictToHtml(wrappedVerdict, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, html);
+          if (!args.quiet) console.log(`  ✅ HTML report written to ${args.output}`);
+        } else {
+          console.log(html);
+        }
       } else if (args.format === "pdf") {
         const wrappedForPdf = {
           overallVerdict: evaluation.verdict,
@@ -1200,13 +1103,46 @@ export async function runCli(argv: string[]): Promise<void> {
           highCount: evaluation.findings.filter((f) => f.severity === "high").length,
           timestamp: new Date().toISOString(),
         };
-        console.log(verdictToPdfHtml(wrappedForPdf, resolvedPath || args.file));
+        const pdf = verdictToPdfHtml(wrappedForPdf, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, pdf);
+          if (!args.quiet) console.log(`  ✅ PDF (HTML) report written to ${args.output}`);
+        } else {
+          console.log(pdf);
+        }
       } else {
-        console.log(formatSingleJudgeTextOutput(evaluation));
+        const out = formatSingleJudgeTextOutput(evaluation);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, out);
+          if (!args.quiet) console.log(`  ✅ Report written to ${args.output}`);
+        } else {
+          console.log(out);
+        }
       }
 
       if (args.verbose) {
         console.log(`  ⏱  Evaluated in ${elapsed}ms`);
+      }
+
+      // Trace output — show pipeline decision trace
+      if (args.trace) {
+        const { buildEvaluationTrace, formatTraceText } = await import("./commands/trace.js");
+        const wrappedForTrace = {
+          overallVerdict: evaluation.verdict,
+          overallScore: evaluation.score,
+          summary: evaluation.summary,
+          evaluations: [evaluation],
+          findings: evaluation.findings,
+          criticalCount: evaluation.findings.filter((f: Finding) => f.severity === "critical").length,
+          highCount: evaluation.findings.filter((f: Finding) => f.severity === "high").length,
+          timestamp: new Date().toISOString(),
+        };
+        const trace = buildEvaluationTrace(wrappedForTrace, resolvedPath || args.file, language);
+        if (args.format === "json") {
+          console.log(JSON.stringify(trace, null, 2));
+        } else {
+          console.log(formatTraceText(trace));
+        }
       }
 
       // Exit code — fail-on-findings or min-score
@@ -1259,6 +1195,23 @@ export async function runCli(argv: string[]): Promise<void> {
         verdict.findings = filterBySeverity(verdict.findings, evalConfig.minSeverity);
       }
 
+      // Apply override suppressions
+      {
+        const overrideStore = loadOverrideStore();
+        if (overrideStore.overrides.length > 0) {
+          const fileSrc = resolvedPath || args.file;
+          for (const evaluation of verdict.evaluations) {
+            const result = applyOverrides(evaluation.findings, overrideStore, fileSrc);
+            evaluation.findings = result.active;
+          }
+          const topResult = applyOverrides(verdict.findings, overrideStore, fileSrc);
+          verdict.findings = topResult.active;
+          if (topResult.overridden.length > 0 && !args.quiet) {
+            console.log(`  ℹ️  ${topResult.overridden.length} finding(s) suppressed by overrides`);
+          }
+        }
+      }
+
       // Enrich with learning context when --explain is set
       if (args.explain) {
         for (const evaluation of verdict.evaluations) {
@@ -1274,20 +1227,61 @@ export async function runCli(argv: string[]): Promise<void> {
         const totalFixable = verdict.evaluations.reduce((s, e) => s + e.findings.filter((f) => f.patch).length, 0);
         printSummaryLine(verdict.overallVerdict, verdict.overallScore, totalFindings, totalFixable);
       } else if (args.format === "html") {
-        console.log(verdictToHtml(verdict, resolvedPath || args.file));
+        const html = verdictToHtml(verdict, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, html);
+          if (!args.quiet) console.log(`  ✅ HTML report written to ${args.output}`);
+        } else {
+          console.log(html);
+        }
       } else if (args.format === "pdf") {
-        console.log(verdictToPdfHtml(verdict, resolvedPath || args.file));
+        const pdf = verdictToPdfHtml(verdict, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, pdf);
+          if (!args.quiet) console.log(`  ✅ PDF (HTML) report written to ${args.output}`);
+        } else {
+          console.log(pdf);
+        }
       } else if (args.format === "junit") {
-        console.log(verdictToJUnit(verdict, resolvedPath || args.file));
+        const junit = verdictToJUnit(verdict, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, junit);
+          if (!args.quiet) console.log(`  ✅ JUnit report written to ${args.output}`);
+        } else {
+          console.log(junit);
+        }
       } else if (args.format === "codeclimate") {
-        console.log(JSON.stringify(verdictToCodeClimate(verdict, resolvedPath || args.file), null, 2));
+        const cc = JSON.stringify(verdictToCodeClimate(verdict, resolvedPath || args.file), null, 2);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, cc);
+          if (!args.quiet) console.log(`  ✅ CodeClimate report written to ${args.output}`);
+        } else {
+          console.log(cc);
+        }
       } else {
-        console.log(formatTribunalOutput(verdict, args.format, resolvedPath || args.file));
+        const out = formatTribunalOutput(verdict, args.format, resolvedPath || args.file);
+        if (outputPath) {
+          writeOutputIfSpecified(outputPath, out);
+          if (!args.quiet) console.log(`  ✅ Report written to ${args.output}`);
+        } else {
+          console.log(out);
+        }
       }
 
       if (args.verbose) {
         console.log(`  ⏱  Evaluated in ${elapsed}ms`);
         console.log(`  📊 ${verdict.evaluations.length} judges, ${verdict.findings.length} total findings`);
+      }
+
+      // Trace output — show pipeline decision trace
+      if (args.trace) {
+        const { buildEvaluationTrace, formatTraceText } = await import("./commands/trace.js");
+        const trace = buildEvaluationTrace(verdict, resolvedPath || args.file, language);
+        if (args.format === "json") {
+          console.log(JSON.stringify(trace, null, 2));
+        } else {
+          console.log(formatTraceText(trace));
+        }
       }
 
       // Exit code — fail-on-findings or min-score
@@ -1448,7 +1442,8 @@ function loadEvalConfig(args: CliArgs): JudgesConfig | undefined {
       args.format = config.format;
     }
     if (config.failOnScoreBelow !== undefined && args.minScore === undefined) {
-      args.minScore = config.failOnScoreBelow;
+      // Config uses 0-10 scale; CLI --min-score uses 0-100 (matches overallScore)
+      args.minScore = config.failOnScoreBelow * 10;
     }
   }
 
@@ -1542,21 +1537,52 @@ const RULE_PREFIX_CONTEXT: Record<string, { owasp?: string; cwe?: string; learn:
   },
 };
 
-function enrichWithExplanations<T extends { ruleId: string; description: string; reference?: string }>(
-  findings: T[],
-): T[] {
+function enrichWithExplanations<
+  T extends {
+    ruleId: string;
+    description: string;
+    reference?: string;
+    confidence?: number;
+    provenance?: string;
+    evidenceBasis?: string;
+    evidenceChain?: { steps: Array<{ observation: string; source: string; line?: number }>; impactStatement: string };
+  },
+>(findings: T[]): T[] {
   return findings.map((f) => {
     const prefix = f.ruleId.replace(/-\d+$/, "");
     const ctx = RULE_PREFIX_CONTEXT[prefix];
-    if (!ctx) return f;
     const parts: string[] = [f.description];
-    if (ctx.owasp) parts.push(`\n📚 OWASP: ${ctx.owasp}`);
-    if (ctx.cwe) parts.push(`CWE: ${ctx.cwe}`);
-    parts.push(`💡 ${ctx.learn}`);
+
+    // Layer 2: evidence-based explanation
+    if (f.confidence !== undefined) {
+      parts.push(`\n🎯 Confidence: ${Math.round(f.confidence * 100)}%`);
+    }
+    if (f.provenance) {
+      parts.push(`🔍 Detection: ${f.provenance}`);
+    }
+    if (f.evidenceBasis) {
+      parts.push(`📊 Evidence: ${f.evidenceBasis}`);
+    }
+    if (f.evidenceChain && f.evidenceChain.steps.length > 0) {
+      parts.push(`\n⚡ Why this matters: ${f.evidenceChain.impactStatement}`);
+      parts.push("   Evidence chain:");
+      for (const step of f.evidenceChain.steps.slice(0, 5)) {
+        const loc = step.line ? ` (L${step.line})` : "";
+        parts.push(`   → [${step.source}]${loc} ${step.observation}`);
+      }
+    }
+
+    // Layer 1: OWASP/CWE reference context
+    if (ctx) {
+      if (ctx.owasp) parts.push(`\n📚 OWASP: ${ctx.owasp}`);
+      if (ctx.cwe) parts.push(`CWE: ${ctx.cwe}`);
+      parts.push(`💡 ${ctx.learn}`);
+    }
+
     return {
       ...f,
       description: parts.join("  "),
-      reference: f.reference || [ctx.owasp, ctx.cwe].filter(Boolean).join(" / ") || f.reference,
+      reference: f.reference || (ctx ? [ctx.owasp, ctx.cwe].filter(Boolean).join(" / ") : undefined) || f.reference,
     };
   });
 }
@@ -1576,7 +1602,7 @@ function filterBySeverity<T extends { severity: string }>(findings: T[], minSeve
 
 // ─── CI Templates CLI ──────────────────────────────────────────────────────
 
-function runCiTemplates(argv: string[]): void {
+async function runCiTemplates(argv: string[]): Promise<void> {
   const provider = argv[3];
 
   if (!provider || provider === "--help" || provider === "-h") {
@@ -1584,10 +1610,6 @@ function runCiTemplates(argv: string[]): void {
 Judges Panel — CI Template Generator
 
 USAGE:
-  judges ci-templates github      GitHub Actions workflow
-  judges ci-templates gitlab      GitLab CI pipeline
-  judges ci-templates azure       Azure Pipelines
-  judges ci-templates bitbucket   Bitbucket Pipelines
 `);
     process.exit(0);
   }
@@ -1597,13 +1619,13 @@ USAGE:
       console.log(generateGitHubActions());
       break;
     case "gitlab":
-      console.log(generateGitLabCi());
+      console.log((await import("./commands/ci-templates.js")).generateGitLabCi());
       break;
     case "azure":
-      console.log(generateAzurePipelines());
+      console.log((await import("./commands/ci-templates.js")).generateAzurePipelines());
       break;
     case "bitbucket":
-      console.log(generateBitbucketPipelines());
+      console.log((await import("./commands/ci-templates.js")).generateBitbucketPipelines());
       break;
     default:
       console.error(`Unknown provider: ${provider}`);
@@ -1625,7 +1647,6 @@ on:
     branches: [main]
 
 jobs:
-  judges:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -1635,7 +1656,7 @@ jobs:
           node-version: '22'
 
       - name: Install Judges
-        run: npm install -g @kevinrabun/judges
+        run: npm install -g @kevinrabun/judges-cli
 
       - name: Run Judges Evaluation
         run: |

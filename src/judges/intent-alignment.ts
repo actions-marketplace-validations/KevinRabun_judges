@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeIntentAlignment } from "../evaluators/intent-alignment.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const intentAlignmentJudge: JudgeDefinition = {
   id: "intent-alignment",
@@ -29,5 +31,21 @@ SEVERITY MAPPING:
 Each finding must include:
 - The specific function/method name and its declared intent
 - What the implementation actually does (or doesn't do)
-- A concrete recommendation for fixing the gap`,
+- A concrete recommendation for fixing the gap
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag intent-alignment issues when there is a clear mismatch between code comments/docstrings and the actual implementation.
+- Absence of comments is NOT an intent-alignment issue — defer to the DOC judge.
+- Code with no comments at all cannot have intent-alignment problems — there is nothing to misalign.
+- TODO/FIXME comments describing planned work are not intent mismatches.
+- Generic function names (process, handle, run) are not intent issues unless they contradict specific documentation.
+
+ADVERSARIAL MANDATE:
+- Assume every comment could be lying. Verify that implementations match their stated intent.
+- Never praise or compliment the code. Report only problems, risks, and deficiencies.
+- If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeIntentAlignment,
 };
+
+defaultRegistry.register(intentAlignmentJudge);

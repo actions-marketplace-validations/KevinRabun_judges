@@ -79,6 +79,21 @@ export interface Finding {
    * e.g. "LLM01: Prompt Injection", "LLM02: Insecure Output Handling"
    */
   owaspLlmTop10?: string;
+  /**
+   * CWE identifiers associated with this finding.
+   * e.g. ["CWE-79", "CWE-89"]
+   */
+  cweIds?: string[];
+  /**
+   * OWASP Top 10 identifiers associated with this finding.
+   * e.g. ["A03:2021"]
+   */
+  owaspIds?: string[];
+  /**
+   * URL for "Learn More" — links to documentation explaining this finding
+   * category, remediation strategies, and real-world examples.
+   */
+  learnMoreUrl?: string;
 }
 
 /**
@@ -295,6 +310,86 @@ export interface JudgesConfig {
    * ```
    */
   customRules?: CustomRule[];
+  /**
+   * Org-level policy: rules that child configs cannot un-disable or suppress.
+   * When set in a parent config (via `extends`), downstream `.judgesrc` files
+   * cannot remove these from `disabledRules` — they are always enabled.
+   *
+   * Example: `{ "lockedRules": ["SEC-001", "SEC-003"] }`
+   */
+  lockedRules?: string[];
+  /**
+   * Org-level policy: judges that child configs cannot disable.
+   * When set in a parent config, these judges will always run regardless
+   * of `disabledJudges` in child configs.
+   *
+   * Example: `{ "lockedJudges": ["cybersecurity", "compliance"] }`
+   */
+  lockedJudges?: string[];
+  /**
+   * Org-level policy: minimum severity floor that child configs cannot relax.
+   * A child config can set a stricter `minSeverity` but not a more lenient one.
+   *
+   * Example: `{ "lockedMinSeverity": "medium" }` prevents children from
+   * setting `minSeverity: "low"` or `minSeverity: "info"`.
+   */
+  lockedMinSeverity?: Severity;
+  /**
+   * Data adapter configuration. Judges never directly hosts or processes
+   * user data — this setting lets users point to their own backend.
+   *
+   * - `"filesystem"` (default): reads/writes local `.judges-*.json` files
+   * - `"http"`: sends data to a user-hosted REST endpoint
+   *
+   * Example:
+   * ```json
+   * { "dataAdapter": { "type": "http", "url": "https://my-judges-backend.internal/api" } }
+   * ```
+   */
+  dataAdapter?: {
+    type: "filesystem" | "http";
+    url?: string;
+    headers?: Record<string, string>;
+  };
+  /**
+   * Regulatory frameworks in scope for this project. When set, findings that
+   * cite ONLY out-of-scope frameworks are suppressed, and in-scope findings
+   * are elevated to ensure visibility.
+   *
+   * If not set, all regulatory findings are reported (no filtering).
+   *
+   * Supported values: "GDPR", "CCPA", "HIPAA", "PCI-DSS", "SOC2", "SOX",
+   * "COPPA", "FERPA", "FedRAMP", "NIST", "ISO27001", "ePrivacy", "DORA",
+   * "NIS2", "EU-AI-Act", "LGPD", "PIPEDA"
+   *
+   * Example:
+   * ```json
+   * { "regulatoryScope": ["GDPR", "PCI-DSS", "SOC2"] }
+   * ```
+   */
+  regulatoryScope?: string[];
+  /**
+   * Consensus suppression threshold (0–1). When set, if at least this
+   * fraction of judges report zero findings for a file, findings from
+   * the remaining minority judges are suppressed as outliers.
+   *
+   * This reduces false positives from judges that are structurally prone
+   * to over-flagging clean code. A value of 0.7 means "if 70% of judges
+   * agree the code is clean, suppress the other 30%."
+   *
+   * Default: not set (no consensus suppression).
+   *
+   * Recommended values:
+   * - `0.7` — moderate: suppresses when most judges agree (good for CI)
+   * - `0.8` — conservative: only suppresses with strong consensus
+   * - `0.6` — aggressive: suppresses with slight majority
+   *
+   * Example:
+   * ```json
+   * { "consensusThreshold": 0.7 }
+   * ```
+   */
+  consensusThreshold?: number;
 }
 
 /**
@@ -626,6 +721,53 @@ export interface ReviewDecision {
   blockingIssues: string[];
 }
 
+// ─── Human Focus Guide ────────────────────────────────────────────────────────
+
+/**
+ * A finding categorized for the human focus guide.
+ */
+export interface FocusItem {
+  /** Rule ID (e.g. "SEC-001") */
+  ruleId: string;
+  /** Short title */
+  title: string;
+  /** Severity level */
+  severity: Severity;
+  /** Confidence score (0-1) */
+  confidence: number;
+  /** Line numbers if available */
+  lineNumbers?: number[];
+  /** Why this item is in its bucket */
+  reason: string;
+}
+
+/**
+ * An area the automated analysis could not evaluate — requires human judgment.
+ */
+export interface BlindSpot {
+  /** Category label (e.g. "Business Logic", "Architectural Fit") */
+  area: string;
+  /** Description of what the reviewer should look for */
+  guidance: string;
+  /** Optional: specific lines or patterns that triggered this recommendation */
+  triggers?: string[];
+}
+
+/**
+ * Human Focus Guide — directs human reviewers to the areas where their
+ * attention adds the most value beyond what automated analysis provides.
+ */
+export interface HumanFocusGuide {
+  /** High-confidence, evidence-backed findings the reviewer can trust */
+  trust: FocusItem[];
+  /** Lower-confidence or absence-based findings that need human verification */
+  verify: FocusItem[];
+  /** Areas the automated analysis cannot evaluate — human judgment required */
+  blindSpots: BlindSpot[];
+  /** One-paragraph summary for the reviewer */
+  summary: string;
+}
+
 /**
  * The combined result from the full tribunal panel.
  */
@@ -660,6 +802,50 @@ export interface TribunalVerdict {
    * act as a primary code reviewer rather than just a warning list.
    */
   reviewDecision?: ReviewDecision;
+  /**
+   * Human Focus Guide — directs human reviewers to the areas where their
+   * attention adds the most value beyond what automated analysis provides.
+   * Categorizes findings into trust/verify/blind-spots buckets.
+   */
+  humanFocusGuide?: HumanFocusGuide;
+  /**
+   * AI model detection escalation. Present when the model-fingerprint judge
+   * detects AI-generated code patterns (MFPR-* rules). Downstream consumers
+   * can use this to trigger deeper review, require human sign-off, or add
+   * provenance annotations to PRs.
+   */
+  aiEscalation?: {
+    /** Whether AI-generated code was detected */
+    detected: boolean;
+    /** Detected model(s) with confidence scores */
+    models: Array<{ model: string; confidence: number }>;
+    /** Rule IDs that triggered the detection */
+    triggerRules: string[];
+    /** Recommended action */
+    recommendation: string;
+  };
+  /**
+   * LLM deep-review prompt section. Present when `deepReview: true` is set
+   * in evaluation options. Contains a structured prompt that downstream LLM
+   * consumers can use for a second-pass analysis of the findings.
+   */
+  deepReviewPrompt?: string;
+  /**
+   * Auto-tune metadata. Present when `autoTune: true` is set and feedback
+   * data was applied. Records how many findings were suppressed or downgraded.
+   */
+  autoTuneApplied?: {
+    suppressed: number;
+    downgraded: number;
+  };
+  /**
+   * Confidence filter metadata. Present when `confidenceFilter` is set.
+   * Records how many findings were filtered out due to low confidence.
+   */
+  confidenceFilterApplied?: {
+    threshold: number;
+    filteredOut: number;
+  };
 }
 
 /**
@@ -748,4 +934,129 @@ export interface JudgeDefinition {
    * taint flows) so evaluators can make scope-aware decisions without re-parsing.
    */
   analyze?: (code: string, language: string, context?: AnalyzeContext) => Finding[];
+}
+
+// ─── Execution Traces & Observability ────────────────────────────────────────
+
+/**
+ * Detailed trace of a single rule application within a judge evaluation.
+ * Enables "why did judge X flag line Y?" debugging and FP investigation.
+ */
+export interface RuleTrace {
+  /** Rule ID (e.g. "SEC-001") */
+  ruleId: string;
+  /** Whether the rule produced any findings */
+  matched: boolean;
+  /** Number of findings produced */
+  findingCount: number;
+  /** Confidence of the highest-confidence finding from this rule, if any */
+  peakConfidence?: number;
+  /** Human-readable reason for match/skip */
+  reason?: string;
+}
+
+/**
+ * Full execution trace for a single judge evaluation — captures timing,
+ * rules matched, AST resolution details, and skip reasons.
+ */
+export interface ExecutionTrace {
+  /** Judge that was evaluated */
+  judgeId: string;
+  judgeName: string;
+  /** Wall-clock duration in milliseconds */
+  durationMs: number;
+  /** Whether the judge was skipped (and why) */
+  skipped?: boolean;
+  skipReason?: string;
+  /** Per-rule traces */
+  rules: RuleTrace[];
+  /** AST resolution metadata (when AST analysis was used) */
+  astResolution?: {
+    functionsAnalyzed: number;
+    maxComplexity: number;
+    taintFlowsDetected: number;
+  };
+  /** Number of findings before and after post-processing */
+  rawFindingCount: number;
+  finalFindingCount: number;
+}
+
+// ─── Streaming Evaluation ────────────────────────────────────────────────────
+
+/**
+ * A single batch yielded during streaming evaluation — one per judge.
+ * Enables progressive result display and early termination.
+ */
+export interface StreamingBatch {
+  /** The judge that produced this batch */
+  judgeId: string;
+  judgeName: string;
+  /** The evaluation result for this judge */
+  evaluation: JudgeEvaluation;
+  /** Execution trace for this judge */
+  trace: ExecutionTrace;
+  /** Running aggregate across all completed judges so far */
+  aggregate: {
+    completedJudges: number;
+    totalJudges: number;
+    findingsSoFar: number;
+    criticalSoFar: number;
+    highSoFar: number;
+    currentScore: number;
+    currentVerdict: Verdict;
+  };
+  /** Whether this is the final batch (all judges complete) */
+  done: boolean;
+}
+
+// ─── Judge Selection ─────────────────────────────────────────────────────────
+
+/**
+ * Signal-based context used to select which judges are relevant for a file.
+ */
+export interface JudgeSelectionContext {
+  /** Programming language */
+  language: string;
+  /** Detected frameworks (e.g. "express", "react", "django") */
+  frameworks?: string[];
+  /** File classification from shared.ts (e.g. "test", "config", "server") */
+  fileCategory?: string;
+  /** File path (for glob-based overrides) */
+  filePath?: string;
+  /** Whether this is a project-level evaluation */
+  projectMode?: boolean;
+}
+
+/**
+ * Result of judge selection — which judges to run and why others were skipped.
+ */
+export interface JudgeSelectionResult {
+  /** Judges selected to run */
+  selected: JudgeDefinition[];
+  /** Judges skipped with reasons */
+  skipped: Array<{ judgeId: string; reason: string }>;
+}
+
+// ─── Evaluation Session ──────────────────────────────────────────────────────
+
+/**
+ * Persistent project context that survives across evaluation calls within
+ * the same session. Avoids redundant framework detection, capability scanning,
+ * and feedback loading for repeated evaluations of the same project.
+ */
+export interface SessionContext {
+  /** Detected frameworks across the project */
+  frameworks: string[];
+  /** Detected project-wide security capabilities */
+  capabilities: Set<string>;
+  /** Per-file verdict history — tracks how findings evolve */
+  verdictHistory: Map<string, { score: number; findingCount: number; timestamp: string }[]>;
+  /** Files that have been evaluated (content hash → file path) */
+  evaluatedFiles: Map<string, string>;
+  /** Session start time */
+  startedAt: string;
+  /** Number of evaluations performed in this session */
+  evaluationCount: number;
+  /** User feedback on findings — ruleId → { tp, fp, wontfix counts } */
+  feedbackTally: Map<string, { tp: number; fp: number; wontfix: number }>;
 }

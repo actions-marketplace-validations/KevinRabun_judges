@@ -4,6 +4,1150 @@ All notable changes to the **Judges Panel** VS Code extension will be documented
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.129.4] — 2026-04-05
+
+### Added
+- **Code review mode** — External benchmarks use relaxed prompt directives optimized for PR diff review. See [core CHANGELOG](../../CHANGELOG.md).
+
+## [3.129.3] — 2026-04-05
+
+### Changed
+- **External benchmark: broad judge selection** — External benchmark cases now run 16 core judges per case for cross-domain finding coverage. See [core CHANGELOG](../../CHANGELOG.md).
+
+## [3.129.2] — 2026-04-05
+
+### Fixed
+- **Benchmark output isolation** — Each benchmark writes to its own files (`llm-*`, `martian-code-review-*`, etc.) instead of overwriting a shared set. See [core CHANGELOG](../../CHANGELOG.md).
+
+## [3.129.1] — 2026-04-05
+
+### Fixed
+- **Martian benchmark L2 accuracy** — Full diff context, multi-file support, improved prefix mapping, and 16KB code limit. See [core CHANGELOG](../../CHANGELOG.md).
+- **Codify-amendments auto-clear** — Amendment store is cleared after codification to prevent double-application.
+
+## [3.129.0] — 2026-04-05
+
+### Added
+- **Run External Benchmark** command — QuickPick UI to select from OpenSSF CVE Benchmark, Martian Code Review Bench, or run all suites. Supports L1 (deterministic) and L2 (LLM) evaluation modes.
+- **LLM evaluation of external benchmarks** — Fetches real PR diffs from GitHub and runs them through the LLM judge pipeline for meaningful code-review scores.
+- **External case support in LLM benchmark runner** — `runLlmBenchmark()` accepts external `BenchmarkCase[]` for third-party benchmark evaluation.
+
+### Fixed
+- **Running F1 score discrepancy** — Output channel F1 now matches the final report. See [core CHANGELOG](../../CHANGELOG.md).
+- **Status bar progress alignment** — Matches output channel case counts after resume.
+
+## [3.128.3] — 2026-04-05
+
+### Fixed
+- **LLM benchmark progress alignment** — Status bar and output channel now show consistent case-level progress. After resume, status bar starts from the restored count instead of 0.
+- **Resume feedback** — Output channel logs a summary on checkpoint restore so it's immediately clear the benchmark resumed successfully.
+
+## [3.127.1] — 2026-04-04
+
+### Fixed
+- **Amendment recall preservation** — Refined amendment generation to surgically target clean-code FPs without suppressing real findings. See [core CHANGELOG](../../CHANGELOG.md).
+
+## [3.127.0] — 2026-04-03
+
+### Added
+- **Self-teaching amendments** — Benchmark auto-generates and loads precision amendments for low-accuracy judges. Use `judges codify-amendments` to bake into the distributed package.
+- See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.126.2] — 2026-04-03
+
+### Fixed
+- **LLM benchmark: section-aware parser** — Eliminates false detections from zero-findings rationale in multi-judge responses. See [core CHANGELOG](../../CHANGELOG.md).
+
+## [3.126.0] — 2026-04-02
+
+### Added
+- **Human Focus Guide** — Trust/Verify/Blind Spots categorization for human reviewers in tribunal output.
+- **Regulatory Scope** — `.judgesrc` `regulatoryScope` field to filter findings by applicable regulations (17 frameworks).
+- **Consensus Suppression** — `.judgesrc` `consensusThreshold` field to suppress outlier findings when most judges agree code is clean.
+- **`judges list --frameworks`** — CLI command to list supported regulatory frameworks.
+- See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.125.0] — 2026-03-31
+
+### Fixed
+- **LLM benchmark FP reduction** — Removed adversarial anti-pattern from all 37 judge prompts, added 5 missing clean-code-gate sections, fixed rule ID parser to not count IDs in zero-findings rationale. See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.124.5] — 2026-03-29
+
+### Fixed
+- **GitHub Action: bash template literal expansion** — Fixed `node -e` block where JS `${...}` was expanded by bash. See [core CHANGELOG](../../CHANGELOG.md) for details.
+
+## [3.124.4] — 2026-03-28
+
+### Fixed
+- **GitHub Action: directory SARIF generation** — Switched from `judges report` (markdown-only) to `judges eval` (full multi-file pipeline with SARIF support). See [core CHANGELOG](../../CHANGELOG.md) for details.
+
+## [3.124.3] — 2026-03-28
+
+### Fixed
+- **GitHub Action: SARIF upload rewritten** — Now uses `github/codeql-action/upload-sarif@v3` with CLI-generated SARIF. See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.124.2] — 2026-03-28
+
+### Fixed
+- **GitHub Action fixes** — JSON parse crash on directory paths, stderr corrupting SARIF output, SARIF category conflict with CodeQL, broken SARIF import. See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.124.1] — 2026-03-28
+
+### Fixed
+- **JWT false-positive reduction** — Type stubs (`declare namespace`/`declare const`) no longer trigger JWT findings. New rule detects `jwt.verify()` without algorithm restriction.
+- See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.124.0] — 2026-03-28
+
+### Added
+- **`@kevinrabun/judges-cli` now published to npm** — The standalone CLI can be installed via `npm install -g @kevinrabun/judges-cli` for CI/CD pipelines. Published automatically alongside the core package.
+- See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.123.5] — 2026-03-27
+
+### Improved
+- **CLEAN CODE RECOGNITION for 11 judges** — Reduced false positives on well-written code by adding clean-code-gate sections to 11 additional judge prompts (software-practices, api-design, reliability, scalability, observability, data-security, documentation, testing, cloud-readiness, compliance, database). All 16 FP-prone judges now have structured clean code recognition.
+- **968 new tests** — Massive test coverage push (3,586 total). See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.123.4] — 2026-03-27
+
+### Improved
+- **Documentation audit** — All 31 MCP tools now documented in README. Stale preset count and benchmark report corrected.
+- **DRY refactoring** — Taint patterns and formatter utilities deduplicated across modules.
+- **136 new tests** — Cybersecurity evaluator (93.9% coverage) and CLI formatters (99.0% coverage). See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.123.3] — 2026-03-26
+
+### Improved
+- **LLM benchmark F1 ~93.5%** — Compound rule ID parser fix, 4 test case corrections for precision mandate alignment, 3 cross-domain expected ID cleanups, and structure category acceptable prefixes. See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.123.2] — 2026-03-26
+
+### Security
+- **Dependency updates** — Resolved 3 moderate vulnerabilities in dev dependencies (brace-expansion, picomatch, yaml). See [core CHANGELOG](../../CHANGELOG.md) for details.
+
+## [3.123.1] — 2026-03-26
+
+### Fixed
+- **Type errors resolved** — Fixed compile errors in calibration, CSV export, webhook, and deep-review tests. See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.123.0] — 2026-03-26
+
+### Improved
+- **LLM benchmark F1 88.8%** — Rule ID parser relaxed to accept short-form IDs (SEC-01, RATE-1), recovering +11 TP and +8.0pp recall.
+- **Reduced false positives** — CLEAN CODE RECOGNITION added to 5 judge evaluators; 10 new acceptable-prefix category mappings.
+- **3 benchmark label corrections** — Mislabeled test cases corrected for accurate scoring.
+
+### Documentation
+- **Judge count corrected** — Extension README and settings updated from "39" to "45" judges. Package description updated from "~40" to "~45".
+- **Full documentation audit** — see [core CHANGELOG](../../CHANGELOG.md) for complete details.
+
+## [3.122.0] — 2026-03-20
+
+### Security
+- **9 CodeQL alerts resolved** — Polynomial ReDoS fixes in skill-loader/config/llm-response-validator, regex injection protection, incomplete sanitization fix, clear-text logging fix.
+- **Dependency fix** — `flatted` 3.4.1 → 3.4.2 (prototype pollution).
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.121.0] — 2026-03-20
+
+### Improved
+- **Reduced false negatives** — 25 new detection patterns across security and hallucination evaluators. F1: 90.0% → 90.8%, +20 true positives, zero new false positives.
+- **Security evaluator** — 8 new/fixed rules: SSRF (Java/Ruby), command injection (Python subprocess), weak crypto broadened, C/C++ memory safety, NoSQL injection, CORS misconfiguration, Elixir atom DoS, Lua code execution.
+- **Hallucination-detection evaluator** — 22 new hallucinated API patterns covering JS, Python, Rust, Java, Prisma, webpack, AWS SDK, and SQL fabrications.
+
+### Fixed (3.120.0)
+- **Benchmark grades B→A** — Layer 1 deterministic (22 hallucination patterns) and LLM tribunal (symmetric FP scoring, meta-judge prefix filtering).
+- **P0-P3 refactoring** — DRY `EXT_TO_LANG`, split `cli.ts` god file (77% reduction), extracted suppressions module.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.119.0] — 2026-03-19
+
+### Added
+- **Token budget safeguards** — `maxPromptChars` option on evaluation and MCP tools defaults to 100K chars. Set to `0` for unlimited.
+- **New API exports** — `DEFAULT_MAX_PROMPT_CHARS`, `formatRelatedFilesSection`.
+- **27 documentation-verification tests**, **13 token budget tests**, and **1 badge-sync test**. Total: 2481 pass.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.118.0] — 2026-03-19
+
+### Added
+- **6 agentic evaluation features** — deep-review prompts, multi-turn re-evaluate tool, auto-tune pipeline, native git diff evaluation, cross-file import resolution, and confidence filtering.
+- **2 new MCP tools** — `evaluate_git_diff` and `re_evaluate_with_context`. Total MCP tools: 31.
+
+### Fixed
+- **Watch command tests fully enabled** — no more skipped tests (was 2 skipped).
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.8] — 2026-03-19
+
+### Changed
+- **Removed stale `hono` override** and synced CLI package version to root. Build script now auto-syncs versions.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.7] — 2026-03-19
+
+### Fixed
+- **Quickstart documentation accuracy** — corrected MCP server instructions, API import examples, migration guide score thresholds, and `failOnScoreBelow` config scaling bug.
+
+### Added
+- **44 quickstart verification tests** — automated checks for API imports, MCP claims, CLI commands/flags, GitHub Action inputs, and score scale consistency.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.6] — 2026-03-19
+
+### Fixed
+- **Type resolution permanently fixed** — removed stale `augment-judges-api.d.ts` ambient module declaration that was overriding all real `@kevinrabun/judges/api` exports with a hardcoded subset, causing 82 persistent type errors (missing exports, wrong function signatures). The real `dist/api.d.ts` declarations are now used directly.
+- **`weakCategories` → `worstCategories`** in benchmark formatting code.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.5] — 2026-03-19
+
+### Fixed
+- **Lint and type cleanup** — resolved unused imports, type mismatches, and stale references across 7 source and script files.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.4] — 2026-03-19
+
+### Fixed
+- **Documentation accuracy audit** — 15 discrepancies fixed across README, api-reference, migration-guides, and jetbrains-setup docs. All documented claims now match actual functionality.
+- **Missing API exports** — 5 functions (`loadConfigFile`, `expandEnvPlaceholders`, `validateJudgeDefinition`, `listPresets`, `crossFileDedup`) now properly exported from the public API.
+
+### Added
+- **Documentation claims regression tests** — 54 new tests ensure docs stay in sync with code.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.3] — 2026-03-18
+
+### Fixed
+- **Duplicate findings eliminated** — recall-boost findings (COST-900, HALLU-900, etc.) no longer appear 40+ times. Four code paths in the extension were bypassing cross-evaluator deduplication by reading raw per-judge findings instead of the deduped `verdict.findings`. All fixed.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.117.2] — 2026-03-18
+
+### Fixed
+- **Full taint analysis restored** — TypeScript compiler API is now bundled into the extension (removed `--external:typescript` from esbuild). JS/TS files get precise AST-based taint tracking instead of the regex fallback from v3.117.1. Minified bundle is 2.2 MB.
+
+## [3.117.1] — 2026-03-18
+
+### Fixed
+- **Extension activation crash** — `Cannot find module 'typescript'` prevented the extension from activating. The taint tracker now lazy-loads the TypeScript compiler API and gracefully falls back to regex-based analysis when unavailable.
+
+## [3.117.0] — 2026-03-18
+
+### Added
+- **Human escalation protocol** — security-critical findings below 0.5 confidence automatically route to human reviewers with full context.
+- **Immutable audit trail** — every review decision logged to append-only JSONL with integrity chain for compliance.
+- **Recall-boost evaluator** — improved detection of timing attacks, TOCTOU, prototype pollution, ReDoS, deserialization, SSRF, and mass assignment.
+- **Multi-turn review conversations** — developers can dispute, request explanation, or accept findings interactively.
+- **Agent-to-Agent (A2A) protocol** — JSON-RPC 2.0 inter-agent orchestration support.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@3.117.0`.
+- 31 judge agent files updated with FALSE POSITIVE AVOIDANCE and DOMAIN SCOPE directives.
+- Tiered CI: deterministic checks on push, LLM tribunal on PRs.
+
+### Fixed
+- LLM benchmark runner test updated for `onDidChangeChatModels` VS Code API.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.116.0] — 2026-03-18
+
+### Added
+- **Structured JSON output** — all evaluation tools now return dual-block responses (markdown + JSON) for programmatic consumption by agentic clients.
+- **`/aireview` chat command** — quick inline code review via the chat participant.
+- **Input validation** — oversized code inputs (>1 MB) are rejected at the tool boundary with a clear error message.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@file:..` (local development).
+- TypeScript pinned to `~5.6.3` for stability.
+- esbuild command updated with `--external:typescript` for clean bundling.
+
+### Fixed
+- `onDidChangeSelectedChatModel` → `onDidChangeChatModels` — updated to current VS Code API in LLM benchmark runner.
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.115.4] — 2026-03-18
+
+### Fixed
+- **Layer 1 deterministic analysis broken** — all 45 judges now loaded correctly via static side-effect imports that esbuild inlines into the CJS bundle. Previously, the agent-native `.judge.md` loader could not find files in the packaged `.vsix`.
+- `loadAgentJudges()` no longer errors in the extension context.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.115.4`
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.115.3] — 2026-03-18
+
+### Fixed
+- **Extension activation crash** — `import.meta.url` at top level in `judges/index.ts` threw when bundled as CJS, preventing the extension from activating. Added ESM/CJS guard with `process.cwd()` fallback.
+- Same fix in `agent-loader.ts` and `skill-loader.ts` for runtime safety.
+- Resolves "No activated agent with id judges-panel.judges" error.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.115.3`
+
+## [3.115.2] — 2026-03-17
+
+### Fixed
+- npm package `files` glob now ships all dist modules — resolves esbuild bundling failures for `probabilistic/llm-response-validator` and other missing files.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.115.2`
+
+## [3.115.1] — 2026-03-17
+
+### Fixed
+- npm package now includes `dist/agent-loader.js`, `dist/skill-loader.js`, and `dist/context/*.js` — resolves esbuild bundling failures.
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.115.1`
+
+## [3.115.0] — 2026-03-17
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.115.0`
+
+### Fixed
+- CLI `--output` writing in multi-file eval mode, `--min-severity` flag, CI workflow fixes — see [core CHANGELOG](../CHANGELOG.md) for full details
+
+## [3.114.0] — 2026-03-17
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.114.0`
+- LLM benchmark runner import switched to `pathToFileURL` for ESM/Windows compatibility; env toggles and heap guard remain default-disabled.
+
+### Fixed
+- ESM test failures (`require is not defined`) in extension tests resolved via `createRequire` + `pathToFileURL`.
+- CLI review pipeline test harness now uses `await assert.rejects` to avoid unhandled rejections when stubbing `process.exit`.
+
+## [3.113.0] — 2026-03-17
+
+### Changed
+- Core engine bumped to `@kevinrabun/judges@^3.113.0`
+- Docs accuracy updates, coverage runner improvements, CI enhancements — see [core CHANGELOG](../CHANGELOG.md) for full details
+
+## [3.112.0] — 2026-03-14
+
+### Added
+- Scope impact: finding-scope-impact
+- Health trend: review-health-trend
+- Fix estimates: finding-fix-estimate
+- Readiness check: review-readiness-check
+- Noise scoring: finding-noise-score
+- Workflow suggestions: review-workflow-suggest
+- Top offenders: finding-top-offender
+- Team skill map: review-team-skill-map
+- Repeat detection: finding-repeat-detect
+
+## [3.111.0] — 2026-03-14
+
+### Added
+- Resolution workflow: finding-resolution-workflow
+- Quality baseline: review-quality-baseline
+- Context linking: finding-context-link
+- Team velocity: review-team-velocity
+- Auto priority: finding-auto-priority
+- Retrospective: review-retrospective
+- Dependency impact: finding-dependency-impact
+- Mentor suggestions: review-mentor-suggest
+- Cluster summary: finding-cluster-summary
+
+## [3.110.0] — 2026-03-14
+
+### Added
+- Risk labeling: finding-risk-label
+- Feedback summary: review-feedback-summary
+- Fix chaining: finding-fix-chain
+- Config health: review-config-health
+- Owner notifications: finding-owner-notify
+- Progress reports: review-progress-report
+- Patch chaining: finding-patch-chain
+- Engagement scoring: review-engagement-score
+- Effort ranking: finding-effort-rank
+
+## [3.109.0] — 2026-03-14
+
+### Added
+- Compliance tagging: finding-compliance-tag
+- Team coverage analysis: review-team-coverage
+- Severity rebalance: finding-severity-rebalance
+- Stakeholder notifications: review-stakeholder-notify
+- Fix playbook generation: finding-fix-playbook
+- Adoption scoring: review-adoption-score
+- Dedup merge: finding-dedup-merge
+- Team rotation: review-team-rotation
+- Goal tracking: review-goal-track
+
+## [3.108.0] — 2026-03-14
+
+### Added
+- Action item generation: review-action-item-gen
+- Policy enforcement: review-policy-enforce
+- Time-to-fix estimates: finding-time-to-fix
+- Sprint planning: review-sprint-plan
+- Finding ancestry tracing: finding-ancestry-trace
+- Escalation paths: review-escalation-path
+- Remediation cost estimates: finding-remediation-cost
+- Review digest generation: review-digest-gen
+- Recurrence checking: finding-recurrence-check
+
+## [3.107.0] — 2026-03-14
+
+### Added
+- Auto-fix suggestions: finding-auto-fix-suggest
+- Scope-based finding filter: finding-scope-filter
+- Finding noise reduction: finding-noise-reduce
+- Release gate evaluation: review-release-gate
+- Code ownership mapping: review-code-ownership
+- Batch triage: finding-batch-triage
+- PR label suggestions: review-pr-label-suggest
+- Confidence boost analysis: finding-confidence-boost
+- Review cadence analysis: review-review-cadence
+
+## [3.106.0] — 2026-03-14
+
+### Added
+- Quality gate evaluation: review-quality-gate
+- Reopened finding detection: finding-reopen-detect
+- Finding priority ranking: finding-priority-rank
+- Dependency risk review: review-dependency-review
+- Merge readiness assessment: review-merge-readiness
+- Security posture analysis: review-security-posture
+- Knowledge capture: review-knowledge-capture
+- Onboarding checklist: review-onboarding-check
+- Regression detection: finding-regression-detect
+
+## [3.105.0] — 2026-03-14
+
+### Added
+- Risk matrix view: review-risk-matrix
+- Approval criteria checks: review-approval-criteria
+- Finding context summaries: finding-context-summary
+- Changelog impact assessment: review-changelog-impact
+- Commit quality scoring: review-commit-quality
+- Auto-categorize findings: finding-auto-categorize
+- Stale finding cleanup: review-stale-finding-clean
+- Impact radius analysis: finding-impact-radius
+- Reviewer matching: review-reviewer-match
+
+## [3.104.0] — 2026-03-14
+
+### Added
+- Review template suggestions: review-template-suggest
+- Code hotspot detection: finding-hotspot-detect
+- Code health scoring: review-code-health-score
+- Review velocity tracking: review-velocity-track
+- Cross-file finding links: finding-cross-file-link
+- PR size analysis: review-pr-size-check
+- Review focus areas: review-focus-area
+- Team review analytics: review-team-analytics
+- Similar finding matching: finding-similar-match
+
+## [3.103.0] — 2026-03-14
+
+### Added
+- Confidence explainability: review-confidence-explain
+- Cross-branch finding merge: finding-merge-strategy
+- Review scope suggestions: review-scope-suggest
+- AI feedback loop: review-ai-feedback-loop
+- Finding trend alerts: finding-trend-alert
+- Workload balancing: review-workload-balance
+- Smart deduplication: finding-dedup-smart
+- Annotation export: finding-annotation-export
+- CI pipeline insights: review-ci-insight
+
+## [3.102.0] — 2026-03-14
+
+### Added
+- Quality trend tracking: review-quality-trend
+- Batch finding suppression: finding-batch-suppress
+- Severity drift detection: finding-severity-drift
+- PR comment generation: review-pr-comment-gen
+- Finding dependency linking: finding-dependency-link
+- Reviewer role assignment: review-role-assignment
+- Archived review search: review-archive-search
+- Incident linking: review-incident-link
+- Finding search index: finding-search-index
+
+## [3.101.0] — 2026-03-14
+
+### Added
+- Custom judge configuration: review-custom-judge-config
+- Branch review policies: review-branch-policy
+- Recurrence detection: finding-recurrence-detect
+- Integration health checks: review-integration-health
+- Metric export: review-metric-export
+- Finding ownership assignment: finding-ownership-assign
+- Notification digests: review-notification-digest
+- Access log viewer: review-access-log
+- Tag management: review-tag-manager
+
+## [3.100.0] — 2026-03-14
+
+### Added
+- Finding auto-triage: finding-auto-triage
+- Stakeholder reporting: review-stakeholder-report
+- Change impact analysis: finding-change-impact
+- Deployment gate checks: review-deployment-gate
+- Environment configuration: review-environment-config
+- False positive learning: finding-false-positive-learn
+- Multi-repo config sync: review-multi-repo-sync
+- Session replay: review-session-replay
+- Context enrichment: finding-context-enrich
+
+## [3.99.0] — 2026-03-14
+
+### Added
+- Auto-suppress findings: finding-auto-suppress
+- Review comments generation: review-review-comments
+- Permission model management: review-permission-model
+- Repository onboarding: review-repo-onboard
+- Finding dismissal workflows: finding-dismiss-workflow
+- Data retention configuration: review-data-retention
+- Reachability analysis for findings: finding-reachability-check
+- Audit data export: review-audit-export
+- Pipeline status monitoring: review-pipeline-status
+
+## [3.98.0] — 2026-03-14
+
+### Added
+- Language profile analysis: review-language-profile
+- CWE lookup: finding-cwe-lookup
+- CI/CD integration configs: review-cicd-integrate
+- Patch preview: finding-patch-preview
+- Org dashboard: review-org-dashboard
+- Duplicate detection: finding-duplicate-detect
+- Priority matrix: finding-priority-matrix
+- SLA configuration: review-sla-config
+- Report archive: review-report-archive
+
+## [3.97.0] — 2026-03-14
+
+### Added
+- Review policy engine: review-policy-engine
+- Webhook dispatch config: review-webhook-dispatch
+- Finding risk scoring: finding-risk-score
+- Compliance framework mapping: review-compliance-map
+- Finding trend forecasting: finding-trend-forecast
+- Business impact ranking: finding-impact-rank
+- Rollout plan generation: review-rollout-plan
+- Finding annotation layer: finding-annotation-layer
+- Quality gate configuration: review-gate-config
+
+## [3.96.0] — 2026-03-14
+
+### Added
+- Bulk fix application: review-bulk-apply
+- Severity heatmap: finding-severity-heatmap
+- Config migration: review-config-migrate
+- Review history comparison: review-history-compare
+- Team dashboard: review-team-dashboard
+- Confidence calibration: finding-confidence-calibrate
+- Output format transform: review-output-transform
+- Adoption metrics tracking: review-adoption-metrics
+- Workspace initialization: review-workspace-init
+
+## [3.95.0] — 2026-03-14
+
+### Added
+- Review summary dashboard: review-summary-dashboard
+- MR/PR comment formatting: review-merge-request
+- Group findings by file: finding-groupby-file
+- Cross-review deduplication: finding-dedup-cross
+- Review scope selection: review-scope-select
+- API-compatible export: review-api-export
+- Finding correlation mapping: finding-correlation-map
+- Review template library: review-template-library
+- Notification configuration: review-notification-config
+
+## [3.94.0] — 2026-03-14
+
+### Added
+- Interactive quickstart guide: review-quickstart
+- Step-by-step finding walkthrough: review-interactive
+- Detailed finding explanations: finding-explain
+- IDE sync (VSCode/JetBrains): review-ide-sync
+- Multi-criteria finding filters: finding-filter-view
+- Tenant/team config profiles: review-tenant-config
+- Code context for findings: finding-code-context
+- Resolution status tracking: finding-resolution-track
+- Onboarding checklists: review-onboard-checklist
+
+## [3.93.0] — 2026-03-14
+
+### Added
+- Slack-formatted review summaries: review-slack-format
+- Config template generation: review-config-template
+- Finding fix suggestions: finding-fix-suggest
+- Review progress tracking: review-progress-track
+- Finding ownership mapping: finding-ownership-map
+- Report scheduling: review-report-schedule
+- Finding link graphs: finding-link-graph
+- Review audit trails: review-audit-trail
+- Compliance report generation: review-compliance-report
+
+## [3.92.0] — 2026-03-14
+
+### Added
+- Auto-group findings: finding-auto-group
+- Suppression list management: finding-suppression-list
+- Plugin status display: review-plugin-status
+- Cross-reference findings: finding-cross-ref
+- CI gate integration: review-ci-gate
+- Team review statistics: review-team-stats
+- Pattern detection: finding-pattern-detect
+- Coverage gap analysis: review-coverage-gap
+- Feedback loop tracking: review-feedback-loop
+
+## [3.91.0] — 2026-03-14
+
+### Added
+- Merge review configurations: review-merge-config
+- Finding hotspot map: finding-hotspot-map
+- Parallel run summary: review-parallel-run
+- Annotation export: review-annotation-export
+- Blast radius estimation: finding-blast-radius
+- Quality score computation: review-quality-score
+- Onboarding wizard: review-onboard-wizard
+- Cache warm: review-cache-warm
+- Metadata enrichment: finding-metadata-enrich
+
+## [3.90.0] — 2026-03-14
+
+### Added
+- Batch review processing: review-batch-mode
+- Finding trend analysis: finding-trend-analysis
+- Auto-tag findings: finding-auto-tag
+- Webhook notifications: review-webhook-notify
+- Evidence collection: finding-evidence-collect
+- Compliance gate: review-compliance-gate
+- Resolution tracker: finding-resolution-tracker
+- Threshold tuning: review-threshold-tune
+- Finding cluster groups: finding-cluster-group
+
+## [3.89.0] — 2026-03-14
+
+### Added
+- Review scope limiter: review-scope-limit
+- Finding regression check: finding-regression-check
+- Finding fix validation: finding-fix-validation
+- Dashboard data generator: review-dashboard-data
+- Finding category mapping: finding-category-map
+- Deduplicated findings report: finding-dedup-report
+- Review performance profiler: review-perf-profile
+- False positive tracking log: finding-false-positive-log
+- Review guardrails enforcement: review-guardrail
+
+## [3.88.0] — 2026-03-14
+
+### Added
+- Finding dependency tree visualization: finding-dependency-tree
+- CI pipeline generation: review-ci-integration
+- Comparative review: review-comparative
+- Suppression audit: finding-suppression-audit
+- Custom rules management: review-custom-rule
+- Notification configuration: review-notification
+- Finding age analysis: finding-age-analysis
+- Template export: review-template-export
+- Finding correlation: finding-correlation
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.87.0] — 2026-03-14
+
+### Added
+- Code smell detection: finding-code-smell
+- Related rules lookup: finding-related-rules
+- Token budget estimation: review-token-budget
+- Plugin listing: review-plugin-list
+- Owner assignment: finding-owner-assign
+- Lock file analysis: review-lock-file
+- Pattern library management: finding-pattern-library
+- Status badge generation: review-status-badge
+- Rule explanation: finding-rule-explain
+
+See [core CHANGELOG](../../CHANGELOG.md) for full details.
+
+## [3.86.0] — 2026-03-14
+
+### Added
+- Ignore pattern: review-ignore-pattern (ignore pattern management)
+- Quality gate: finding-quality-gate (quality gate enforcement)
+- Reachability: finding-reachability (reachability analysis)
+- Merge check: review-merge-check (merge validation)
+- Workspace scan: review-workspace-scan (workspace scanning)
+- Context window: finding-context-window (code context display)
+- Severity dist: finding-severity-dist (severity distribution)
+- Report merge: review-report-merge (report merging)
+- Plugin config: review-plugin-config (plugin configuration)
+
+## [3.85.0] — 2026-03-14
+
+### Added
+- Dependency risk: finding-dependency-risk (dependency risk analysis)
+- PR template: review-pr-template (PR template generation)
+- Security hotspot: finding-security-hotspot (security hotspot detection)
+- Suppression log: finding-suppression-log (suppression tracking)
+- Diff highlight: review-diff-highlight (diff highlighting)
+- CVE lookup: finding-cve-lookup (CVE reference extraction)
+- Batch run: review-batch-run (batch file review)
+- Output filter: review-output-filter (output filtering)
+- Timeline view: finding-timeline-view (findings timeline)
+
+## [3.84.0] — 2026-03-14
+
+### Added
+- Trend report: finding-trend-report (historical trend reports)
+- Commit hook: review-commit-hook (git hook management)
+- Noise filter: finding-noise-filter (noise filtering)
+- Fix priority: finding-fix-priority (fix prioritization)
+- Quota check: review-quota-check (quota management)
+- Cluster analysis: finding-cluster-analysis (finding clustering)
+- Session save: review-session-save (session management)
+- Evidence chain: finding-evidence-chain (evidence chaining)
+- File complexity: review-file-complexity (complexity analysis)
+
+## [3.83.0] — 2026-03-14
+
+### Added
+- Finding link: review-finding-link (related finding linking)
+- Team assign: review-team-assign (team assignment)
+- Compare runs: finding-compare-runs (run comparison)
+- Skip list: review-skip-list (skip list management)
+- Hotfix suggest: finding-hotfix-suggest (hotfix suggestions)
+- Approval gate: review-approval-gate (quality gates)
+- Changelog entry: review-changelog-entry (changelog generation)
+- Branch compare: review-branch-compare (branch comparison)
+- Category stats: finding-category-stats (category statistics)
+
+## [3.82.0] — 2026-03-14
+
+### Added
+- Scope lock: review-scope-lock (scope locking)
+- Duplicate rule: finding-duplicate-rule (overlap detection)
+- Watch mode: review-watch-mode (file watching)
+- Export PDF: review-export-pdf (PDF export)
+- Line blame: finding-line-blame (git blame mapping)
+- Age tracker: finding-age-tracker (age tracking)
+- Parallel files: review-parallel-files (batch processing)
+- Summary digest: finding-summary-digest (executive digests)
+- Code owner: review-code-owner (CODEOWNERS mapping)
+
+## [3.81.0] — 2026-03-14
+
+### Added
+- Dependency graph: review-dependency-graph (finding relationship visualization)
+- Pattern match: finding-pattern-match (custom pattern matching)
+- Diff stats: review-diff-stats (git diff statistics)
+- CWE map: finding-cwe-map (CWE identifier mapping)
+- Exclude vendor: review-exclude-vendor (vendor code exclusion)
+- Risk matrix: finding-risk-matrix (risk matrix generation)
+- File stats: review-file-stats (per-file statistics)
+- False neg check: finding-false-neg-check (false negative detection)
+- Rule filter: review-rule-filter (rule-based filtering)
+
+## [3.80.0] — 2026-03-14
+
+### Added
+- Blame map: review-blame-map (git author attribution)
+- Autofix preview: finding-autofix-preview (patch preview)
+- Config diff: review-config-diff (configuration comparison)
+- Severity trend: finding-severity-trend (trend tracking)
+- Batch files: review-batch-files (multi-file batch review)
+- Context expand: finding-context-expand (source context expansion)
+- Output format: review-output-format (format management)
+- Merge results: finding-merge-results (multi-run merging)
+
+## [3.79.0] — 2026-03-14
+
+### Added
+- Group by: finding-group-by (category/severity/file grouping)
+- Diff highlight: finding-diff-highlight (inline diff annotation)
+- Fix verify: finding-fix-verify (fix validation)
+- Custom judges: review-custom-judge (user-defined judge management)
+- Prioritize: finding-prioritize (business impact prioritization)
+- Annotations: review-annotation (result annotations)
+- Multi-repo: review-multi-repo (cross-repository review)
+- Finding trace: finding-trace (origin commit tracing)
+- Preset save: review-preset-save (preset configuration management)
+
+## [3.78.0] — 2026-03-14
+
+### Added
+- File filter: review-file-filter (include/exclude file filtering)
+- Dependency check: finding-dependency-check (dependency vulnerability analysis)
+- Incremental: review-incremental (review changed files only)
+- Severity histogram: finding-severity-histogram (severity visualization)
+- Plugin manage: review-plugin-manage (plugin lifecycle management)
+- Cross-file dedup: finding-dedup-cross-file (multi-file deduplication)
+- Progress bar: review-progress-bar (progress tracking indicators)
+- Auto-label: finding-auto-label (content-based labeling)
+
+## [3.77.0] — 2026-03-14
+
+### Added
+- Auto-merge: review-auto-merge (policy-based merge gating)
+- Correlation: finding-correlate (group related findings)
+- Dry run: review-dry-run (simulation mode)
+- Suppress: finding-suppress-pattern (pattern-based suppression)
+- Cache: review-cache-clear (selective cache cleanup)
+- Impact: finding-impact-score (impact scoring)
+- Compliance: review-compliance-check (OWASP/CWE mapping)
+- Root cause: finding-root-cause (recurring pattern analysis)
+
+## [3.76.0] — 2026-03-14
+
+### Added
+- Trends: finding-trend (track finding trends)
+- Snippets: finding-snippet (extract code snippets from findings)
+- Env check: review-env-check (verify prerequisites)
+- Batch resolve: finding-batch-resolve (bulk finding resolution)
+- Integration test: review-integration-test (CI/CD validation)
+- Health check: review-health-check (system diagnostics)
+- Age report: finding-age-report (finding staleness tracking)
+- Rule stats: review-rule-stats (per-rule statistics)
+- Parallel diff: review-parallel-diff (multi-hunk review)
+
+## [3.75.0] — 2026-03-14
+
+### Added
+- Checklists: review-checklist (pre/post-review checklists)
+- Categories: finding-category (custom finding groups)
+- Locking: review-lock (prevent review re-runs)
+- Priority queue: finding-priority-queue (prioritized triage)
+- Diff annotation: review-diff-annotate (annotate diffs with findings)
+- Remediation: finding-remediation-plan (generate remediation plans)
+- Config validation: review-config-validate (validate config files)
+- Rate limiting: review-rate-limit (control review frequency)
+
+## [3.74.0] — 2026-03-14
+
+### Added
+- Confidence filtering: finding-confidence-filter
+- Rule management: review-skip-rule
+- Review notes: review-note
+- CSV export: finding-export-csv
+- Timeline & diff: review-timeline, review-snapshot-diff
+- Resolution & ownership: finding-resolution, review-owner
+
+## [3.73.0] — 2026-03-14
+
+### Added
+- False positive tracking: finding-false-positive
+- Review sessions: review-session
+- Bulk actions: review-bulk-action
+- Retry & depth control: review-retry, review-depth
+- Finding links: finding-link
+- Version comparison: review-compare-version
+- Email summaries: review-summary-email
+
+## [3.72.0] — 2026-03-14
+
+### Added
+- Approval workflows: review-approval
+- Severity customization: finding-severity-override
+- Config sharing: review-config-export
+- PR integration: review-pr-comment
+- Path management: review-ignore-path, finding-deduplicate
+- Tracking & feedback: review-score-history, review-feedback
+
+## [3.71.0] — 2026-03-14
+
+### Added
+- Auto-fix: finding-auto-fix, finding-context
+- History & coverage: review-history-search, review-coverage-map
+- Language insights: review-language-stats
+- Config & onboarding: review-rollback, review-onboard
+- Batch review: review-parallel
+
+## [3.70.0] — 2026-03-14
+
+### Added
+- Organization: review-tag, review-archive
+- Impact analysis: finding-impact
+- Allow-listing: review-whitelist
+- Customization: review-custom-prompt, review-diff-context
+- CI & team: review-ci-status, review-team-summary
+
+## [3.69.0] — 2026-03-14
+
+### Added
+- Daily workflow: review-standup, review-changelog-gen
+- Fix tracking: finding-fix-rate, finding-recurrence
+- Progress: review-milestone, review-benchmark-self
+- Risk & reporting: review-risk-score, review-report-pdf
+
+## [3.68.0] — 2026-03-14
+
+### Added
+- Engagement: review-streak, review-badge
+- Pattern analysis: finding-cluster, finding-hotspot
+- Compliance: review-audit-log
+- Experimentation: review-sandbox, review-ab-test
+- Onboarding: review-integration
+
+## [3.67.0] — 2026-03-14
+
+### Added
+- Tracking: finding-age, finding-rank
+- Insights: review-dashboard, review-diff-summary
+- Governance: config-lint, review-quota
+- Resilience: review-offline, review-notify
+
+## [3.66.0] — 2026-03-14
+
+### Added
+- Verification: fix-verify, review-comment
+- Tracking: finding-timeline, review-schedule
+- Discovery: rule-catalog, review-scope
+- Export: review-export, setup-wizard
+
+## [3.65.0] — 2026-03-14
+
+### Added
+- Integrations: review-webhook, review-annotate, review-merge
+- Governance: finding-suppress, judge-config, review-checkpoint
+- Analysis: review-filter, code-health
+
+## [3.64.0] — 2026-03-14
+
+### Added
+- Personalization: review-profile, review-template, review-stats
+- Automation: auto-approve, fix-suggest
+- Intelligence: diff-explain, review-priority, multi-lang-review
+
+## [3.63.0] — 2026-03-14
+
+### Added
+- Workflow: review-cache, ignore-list, incremental-review
+- Governance: team-config, review-log
+- Productivity: finding-group, review-summary, rule-test
+
+## [3.62.0] — 2026-03-14
+
+### Added
+- CI/CD: review-gate, diff-review, batch-review
+- Customization: custom-rule, severity-tune
+- Insights: review-compare, review-explain, focus-area
+
+## [3.61.0] — 2026-03-14
+
+### Added
+- Trust & transparency: quick-check, merge-verdict, review-handoff
+- Evidence & provenance: evidence-chain, ai-provenance, review-receipt
+- CI/CD depth: review-contract, blame-review
+
+## [3.60.0] — 2026-03-14
+
+### Added
+- AI quality: hallucination-detect, context-blind, over-abstraction, stale-pattern
+- Security: security-theater
+- Developer experience: review-digest, adoption-track, finding-budget
+
+## [3.59.0] — 2025-07-25
+
+### Added
+- AI correctness: logic-lint, phantom-import, example-leak, completion-audit
+- Conventions: spec-conform, cross-file-consistency
+- Workflow: api-misuse, review-focus
+
+## [3.58.0] — 2025-07-25
+
+### Added
+- AI code correctness: dead-code-detect, async-safety, input-guard, clone-detect
+- Contract & encoding: contract-verify, encoding-safety
+- Runtime safety: assertion-density, state-integrity
+
+## [3.57.0] — 2025-07-25
+
+### Added
+- Code quality: comment-drift (stale comment detection), type-boundary (serialization safety), error-ux (user-facing error quality)
+- Resilience: timeout-audit (timeout propagation), cache-audit (cache invalidation), idempotency-audit (retry safety)
+- Security: privilege-path (authorization flow analysis), event-leak (orphaned listener detection)
+
+## [3.56.0] — 2025-07-25
+
+### Added
+- API governance: api-versioning-audit (breaking change detection), ownership-map (CODEOWNERS validation)
+- Resilience: retry-pattern-audit (backoff/circuit-breaker correctness), error-taxonomy (error standardization)
+- Architecture: boundary-enforce (module boundary validation), log-quality (logging hygiene)
+- Safety: null-safety-audit (null dereference risks), test-isolation (test coupling detection)
+
+## [3.55.0] — 2025-07-25
+
+### Added
+- Operations: commit-hygiene, deploy-readiness, rollback-safety — production-ready code submission and deployment validation
+- Quality: test-quality, build-optimize — test suite scoring and build-time inefficiency detection
+- Security: secret-age — credential lifecycle and rotation analysis beyond simple detection
+- Observability: observability-gap — detect missing metrics, traces, and logs at critical paths
+- Migration: migration-safety — framework/language migration validation with confidence scoring
+
+## [3.54.0] — 2025-07-25
+
+### Added
+- Developer experience: prompt-replay (AI prompt coaching), snippet-eval (zero-friction evaluation), coach-mode (security teaching)
+- Workflow: review-replay (evaluation walkthroughs), context-inject (project-aware evaluation), habit-tracker (improvement tracking)
+- Enterprise: approve-chain (multi-stage approvals), finding-contest (gamified fix sprints)
+
+## [3.53.0] — 2025-07-25
+
+### Added
+- Code quality analysis: doc-drift, exception-consistency, resource-cleanup, refactor-safety, code-similarity
+- Enterprise compliance: compliance-weight (PCI-DSS, HIPAA, GDPR, SOC2, ISO27001), team-trust profiles
+- Pattern detection: cross-pr-regression tracking across PRs
+
+## [3.52.0] — 2025-07-25
+
+### Added
+- File watch with auto-evaluation, cross-file impact scanning, AI model scorecards
+- Adaptive trust scoring, feedback-driven judge generation, chat platform notifications
+- Design coherence auditing, remediation template library with voting
+
+## [3.51.0] — 2025-07-25
+
+### Added
+- AI output comparison, hallucination scoring, AI pre-merge gating, AI pattern trend tracking
+- Test scenario suggestions, vendor lock-in detection, code clarity scoring, architecture auditing
+
+## [3.50.0] — 2025-07-25
+
+### Added
+- Secret scanning, IaC linting, PII detection, API security audit
+- Multi-framework compliance mapping (HIPAA, SOC 2, PCI-DSS, ISO 27001, NIST)
+- Performance comparison, interactive onboarding tours, executive reporting
+
+## [3.49.0] — 2026-03-12
+
+### Added
+- **SBOM export** — CycloneDX Software Bill of Materials generation
+- **License scan** — Dependency license compliance with copyleft detection
+- **Test correlate** — Test coverage × security finding correlation
+- **Predict** — Remediation timeline forecasting and regression risk
+- **Org policy** — Organization-wide policy enforcement
+- **Incident response** — Security incident playbook generation
+- **Risk heatmap** — File/directory risk visualization
+- **Learning path** — Personalized security learning recommendations
+
+## [3.48.0] — 2026-03-12
+
+### Added
+- **Auto-fix** — Automated fix suggestions for 10 common vulnerability patterns
+- **Audit trail** — Chain-of-custody tracking for finding lifecycle events
+- **Pattern registry** — Team security pattern knowledge repository
+- **Security maturity** — Posture maturity assessment across 5 dimensions
+- **Perf hotspot** — Performance anti-pattern detection
+- **Doc gen** — Security documentation generation (policy, remediation, playbook)
+- **Dep correlate** — Dependency vulnerability correlation with upgrade recommendations
+- **Judge author** — Custom judge authoring toolkit
+
+## [3.47.0] — 2026-03-12
+
+### Added
+- **AI model trust** — Per-model confidence scoring with fingerprinting for Copilot, GPT-4o, Claude, Cursor, Gemini
+- **Team rules sync** — Fast onboarding with built-in team templates (security, frontend, backend, data, startup)
+- **Cost forecast** — Security debt projections with 30/60/90-day trend forecasting
+- **Team leaderboard** — Gamified engagement with badges, streaks, and rankings
+- **Code owner suggest** — Auto-recommend CODEOWNERS from developer resolution history
+- **PR quality gate** — Automated pass/fail gate with configurable thresholds
+- **AI prompt audit** — Prompt injection risk detection (SQL, shell, SSRF, eval, XSS patterns)
+- **Adoption report** — Executive dashboard with adoption score, trends, and cost savings
+
+## [3.46.0] — 2026-03-12
+
+### Added
+- **Audit bundle** — Assemble auditor-ready evidence packages with compliance control mapping
+- **Developer score** — Security growth tracking with leaderboard and streak tracking
+- **Model risk profiles** — AI model vulnerability risk analysis with recommended config overrides
+- **Incident retrospective** — Check if Judges would have caught a vulnerability at a git commit
+- **Config drift detection** — Detect config divergence from org baseline with drift scoring
+- **Regulatory watch** — Monitor OWASP/CWE/NIST standard coverage with gap identification
+- **Learning paths** — Personalized developer security learning with module catalog and exercises
+- **Code templates** — Secure pre-hardened code templates for Express, React, Flask, Go, and Node.js
+
+## [3.45.0] — 2026-03-12
+
+### Added
+- **Consensus voting** — Multi-developer voting on findings with automatic consensus scoring
+- **Advanced finding query** — Complex search with severity/rule/confidence filters and saved queries
+- **Judge reputation tracking** — Per-judge accuracy, FP rate, and confidence calibration over time
+- **Finding correlation** — Link related findings and identify root causes with auto-correlation
+- **Periodic digest** — Snapshot recording and daily/weekly/monthly digest report generation
+- **Rule sharing** — Export/import custom rule configurations as shareable packages
+- **Finding explanation** — Rich context with category info, common causes, and remediation steps
+- **Run comparison** — Save and compare evaluation runs side by side with delta analysis
+
+## [3.44.0] — 2026-03-12
+
+### Added
+- **Batch FP suppression** — Suppress findings by glob, rule prefix, or severity with audit trail
+- **Rule ownership** — Map rules to team owners with expertise levels
+- **Noise advisor** — Analyze rule FP rates and recommend tuning actions
+- **Human review queue** — Route low-confidence findings to experts
+- **Report templates** — 6 predefined templates for different audiences
+- **Finding burndown** — Track resolution progress with visual chart and ETA
+- **Team knowledge base** — Store team decisions and exceptions for rules
+- **Judge recommendations** — Analyze project stack and recommend judges
+
+## [3.43.0] — 2026-03-12
+
+### Added
+- **CI template generator** — Generate CI pipeline configs for 5 platforms with auto-detect
+- **Policy audit trail** — SOC2/ISO27001 compliance snapshots with SHA-256 hashing
+- **Remediation guides** — 10 step-by-step fix guides with OWASP/CWE references
+- **Git hook installation** — Install pre-commit/pre-push hooks (direct or Husky)
+- **False-negative tracking** — Local feedback database for missed findings
+- **Finding assignment** — Assign findings to team members with resolution workflow
+- **Ticket sync** — Create Jira/Linear/GitHub Issues from findings
+- **SLA tracking** — Response-time SLAs with violation detection
+- **Regression alerting** — Baseline comparison for quality regression detection
+
+## [3.42.0] — 2026-03-12
+
+### Added
+- **SARIF upload to GitHub Code Scanning** — Direct `judges upload` command for CI integration
+- **Smart judge selection** — Auto-select relevant judges per file language and content
+- **PR summary comment** — Post verdict summary as PR comment, updates in-place
+- **Performance profiling** — Track per-judge evaluation time with `judges profile`
+- **Finding grouping** — Group findings by category, severity, file, rule, or judge
+- **Diff-only evaluation** — Filter findings to only changed lines in PRs
+- **Confidence auto-triage** — Auto-suppress low-confidence findings
+- **Config validation** — Validate `.judgesrc` with typo suggestions
+- **Rule coverage map** — Visual matrix of rules × languages
+- **Eval cache warming** — Pre-populate cache for faster CI runs
+
+## [3.41.0] — 2026-03-12
+
+### Added
+- **Interactive fix mode** — Per-finding accept/skip/all/quit flow with colored diff display in terminal
+- **Framework-aware detection** — 10 framework profiles (React, Next.js, Express, Django, etc.) with auto-detection and FP-reducing severity adjustments
+- **Quality gate evaluations** — Composite quality gate definitions configurable via `.judgesrc`
+- **7 new CLI commands** — `notify`, `fix-pr`, `quality-gate`, `auto-calibrate`, `dep-audit`, `monorepo`, `config-migrate`, `deprecated`, `dedup-report`
+- See [core CHANGELOG](../../CHANGELOG.md) for full details (12 new adoption features)
+
+## [3.40.0] — 2026-03-11
+
+### Added
+- **IDE fix diff preview** — Inline diff preview before applying auto-fixes; accept/reject actions directly in the editor
+- **Evidence-backed diagnostics** — Findings now include evidence arrays (AST match details, confidence scores) surfaced in hover tooltips
+- **Auto model profile detection** — Extension detects LLM watermarks and applies tuned thresholds automatically
+- **Enhanced explain output** — Layer 2 evidence details with AST node types and pattern matchers in diagnostic detail views
+- See [core CHANGELOG](../../CHANGELOG.md) for full details (16 new features including DataAdapter, governance, compliance reports, and more)
+
 ## [3.38.0] — 2026-03-10
 
 ### Fixed

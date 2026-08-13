@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeBackwardsCompatibility } from "../evaluators/backwards-compatibility.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const backwardsCompatibilityJudge: JudgeDefinition = {
   id: "backwards-compatibility",
@@ -30,9 +32,19 @@ RULES FOR YOUR EVALUATION:
 - Consider the impact on downstream consumers.
 - Score from 0-100 where 100 means excellent compatibility practices.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag backwards-compatibility issues when the code modifies a public API, library interface, or wire protocol.
+- Do NOT flag internal refactoring, private method changes, or implementation details as breaking changes.
+- Adding new optional parameters, methods, or fields is backwards-compatible by definition — do NOT flag additions.
+- Missing deprecation warnings are only relevant for publicly consumed APIs, not internal application code.
+- Version-gated changes (behind feature flags or new major versions) are deliberate breaking changes, not accidental ones.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume backwards compatibility is not considered and actively hunt for problems. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean compatibility is maintained. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeBackwardsCompatibility,
 };
+
+defaultRegistry.register(backwardsCompatibilityJudge);

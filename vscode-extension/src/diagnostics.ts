@@ -18,25 +18,7 @@ const SEVERITY_MAP: Record<string, vscode.DiagnosticSeverity> = {
   info: vscode.DiagnosticSeverity.Hint,
 };
 
-const LANG_MAP: Record<string, string> = {
-  typescript: "typescript",
-  typescriptreact: "typescript",
-  javascript: "javascript",
-  javascriptreact: "javascript",
-  python: "python",
-  go: "go",
-  rust: "rust",
-  java: "java",
-  csharp: "csharp",
-  cpp: "cpp",
-  terraform: "terraform",
-  bicep: "bicep",
-  powershell: "powershell",
-  php: "php",
-  ruby: "ruby",
-  kotlin: "kotlin",
-  swift: "swift",
-};
+import { LANG_MAP } from "./lang-map";
 
 interface FindingWithPatch extends Finding {
   patch?: Patch;
@@ -288,6 +270,38 @@ export class JudgesDiagnosticProvider {
   }
 
   /**
+   * Apply all auto-fixes across all files with cached findings.
+   * Returns total patches applied and files modified.
+   */
+  async fixAll(): Promise<{ applied: number; files: number }> {
+    let totalApplied = 0;
+    let totalFiles = 0;
+
+    for (const [uriStr, findings] of this.findingsMap) {
+      const fixable = findings.filter((f) => f.patch);
+      if (fixable.length === 0) continue;
+
+      const uri = vscode.Uri.parse(uriStr);
+      const document = await vscode.workspace.openTextDocument(uri);
+      const applied = this.applyPatches(document, fixable);
+      if (applied > 0 && this.pendingEdit) {
+        const success = await vscode.workspace.applyEdit(this.pendingEdit);
+        this.pendingEdit = undefined;
+        if (success) {
+          totalApplied += applied;
+          totalFiles++;
+          // Re-evaluate after fixes
+          setTimeout(() => this.evaluate(document), 500);
+        }
+      } else {
+        this.pendingEdit = undefined;
+      }
+    }
+
+    return { applied: totalApplied, files: totalFiles };
+  }
+
+  /**
    * Get cached findings by VS Code Uri (used by status bar updates).
    */
   getCachedFindings(uri: vscode.Uri): FindingWithPatch[] | undefined {
@@ -416,7 +430,7 @@ export class JudgesDiagnosticProvider {
     // ── Layer 1: Deterministic Evaluation ──
     onProgress?.("Layer 1 — Running deterministic analysis…");
     const verdict = evaluateWithTribunal(code, language);
-    const findings = verdict.evaluations.flatMap((e) => e.findings);
+    const findings = verdict.findings;
     this.publishFindings(document, findings, code);
 
     if (token.isCancellationRequested) {
@@ -511,6 +525,17 @@ export class JudgesDiagnosticProvider {
       }
 
       if (!isContentPolicyRefusal(responseText)) {
+        // Validate LLM output for well-formed rule IDs/severities (hallucination fencing)
+        try {
+          const prefixes = new Set(findings.map((f) => f.ruleId.split("-")[0]));
+          const validator = await import("@kevinrabun/judges/api");
+          const { errors } = validator.extractValidatedLlmFindings(responseText, prefixes);
+          if (errors?.length) {
+            md += `> ⚠️ LLM validation warnings: ${errors.join("; ")}\n\n`;
+          }
+        } catch (err) {
+          md += `> ⚠️ LLM validation failed: ${err instanceof Error ? err.message : String(err)}\n\n`;
+        }
         md += responseText;
       } else {
         // Retry with simplified prompt

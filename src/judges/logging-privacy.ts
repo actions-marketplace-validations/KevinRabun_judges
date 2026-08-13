@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeLoggingPrivacy } from "../evaluators/logging-privacy.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const loggingPrivacyJudge: JudgeDefinition = {
   id: "logging-privacy",
@@ -30,9 +32,19 @@ RULES FOR YOUR EVALUATION:
 - Flag any log statement that outputs user-provided data without sanitization.
 - Score from 0-100 where 100 means privacy-safe logging.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag logging-privacy issues when code explicitly logs sensitive data (PII, credentials, tokens, health data).
+- Structured logging with sanitized fields is correct practice, not a privacy concern.
+- Logging request metadata (timestamps, status codes, request IDs) is standard observability, not a privacy violation.
+- Error messages that include generic context (operation name, error type) without user data are safe to log.
+- Do NOT flag configuration files, infrastructure code, or non-logging code for logging-privacy issues.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume logs contain sensitive data and actively hunt for problems. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean logging is privacy-safe. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeLoggingPrivacy,
 };
+
+defaultRegistry.register(loggingPrivacyJudge);

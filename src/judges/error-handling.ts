@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeErrorHandling } from "../evaluators/error-handling.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const errorHandlingJudge: JudgeDefinition = {
   id: "error-handling",
@@ -30,9 +32,28 @@ RULES FOR YOUR EVALUATION:
 - Flag any code path that could throw without a handler in scope.
 - Score from 0-100 where 100 means robust error handling.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Try-catch blocks wrap code paths that can throw, with meaningful handling (log, re-throw, or recover).
+- Async operations use try-catch or .catch() to handle rejections.
+- Error responses return consistent structures with appropriate HTTP status codes.
+- Resources (connections, file handles, streams) are cleaned up in finally blocks or using disposal patterns.
+- Framework error middleware or global handlers are present (Express error middleware, Spring @ExceptionHandler, etc.).
+- Stack traces and internal details are not exposed to end users in error responses.
+If the code meets these criteria, error handling is implemented correctly. Do NOT manufacture findings.
+
+FALSE POSITIVE AVOIDANCE:
+- Do NOT flag error handling in code that delegates error handling to a framework (Express middleware, Spring @ExceptionHandler, etc.).
+- Try-catch with logging and re-throw is a valid error handling pattern, not a deficiency.
+- Missing error handling in configuration files, data definitions, or type declarations is not an issue — these constructs don't throw.
+- Do NOT flag infrastructure-as-code (Terraform, CloudFormation) or CI/CD config for error handling — these have their own error models.
+- Only flag ERR issues when error handling is genuinely absent, empty catch blocks discard errors, or errors are swallowed silently.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume error handling is insufficient and actively hunt for problems. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean error handling is complete. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeErrorHandling,
 };
+
+defaultRegistry.register(errorHandlingJudge);

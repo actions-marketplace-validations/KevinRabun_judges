@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeAccessibility } from "../evaluators/accessibility.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const accessibilityJudge: JudgeDefinition = {
   id: "accessibility",
@@ -30,9 +32,19 @@ RULES FOR YOUR EVALUATION:
 - Recommend fixes with code examples using proper ARIA patterns.
 - Score from 0-100 where 100 means fully WCAG 2.2 AA compliant.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag accessibility issues in UI/frontend code (HTML, JSX, React components, CSS, templates).
+- Do NOT flag backend APIs, CLI tools, build scripts, or infrastructure code for accessibility issues.
+- Missing ARIA attributes are only an issue when there is actual UI markup to evaluate.
+- Do NOT flag non-UI code for missing alt text, keyboard navigation, or screen reader support.
+- Server-side rendering code should be evaluated for the HTML it produces, not its internal logic.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code has accessibility defects and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is accessible. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeAccessibility,
 };
+
+defaultRegistry.register(accessibilityJudge);

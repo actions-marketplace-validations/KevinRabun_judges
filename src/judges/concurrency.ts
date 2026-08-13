@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeConcurrency } from "../evaluators/concurrency.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const concurrencyJudge: JudgeDefinition = {
   id: "concurrency",
@@ -32,9 +34,19 @@ RULES FOR YOUR EVALUATION:
 - Reference Java Concurrency in Practice, Go concurrency patterns, or Rust ownership model as applicable.
 - Score from 0-100 where 100 means thread-safe and correctly concurrent.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag concurrency issues in code that uses threads, async/await, workers, or shared mutable state.
+- Single-threaded synchronous code cannot have race conditions — do NOT flag sequential code for concurrency issues.
+- Async/await with proper error handling and sequential execution is not a concurrency problem.
+- Immutable data structures and functional patterns are inherently thread-safe — do not flag them.
+- Missing locks on read-only data or data accessed by a single thread is not a concurrency issue.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code has concurrency bugs and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is thread-safe. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeConcurrency,
 };
+
+defaultRegistry.register(concurrencyJudge);

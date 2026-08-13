@@ -20,7 +20,6 @@ Desktop.ini
 
 # IDE / Editor
 .vscode/*
-!.vscode/settings.json
 !.vscode/launch.json
 !.vscode/extensions.json
 .idea/
@@ -75,9 +74,16 @@ artifacts/
 test-output.txt
 benchmark-output.txt
 benchmark-results*.json
+.llm-benchmark-checkpoint.json
 
 # VS Code Extension build artifacts
 vscode-extension/out/
 vscode-extension/node_modules/
 vscode-extension/*.vsix
 test-output-redos.txt
+
+# Hill-climb & LLM benchmark working files
+benchmarks/hill-climb-*
+benchmarks/copilot-llm/
+benchmarks/local-llm-benchmark.json
+benchmarks/improvement-proposals.md

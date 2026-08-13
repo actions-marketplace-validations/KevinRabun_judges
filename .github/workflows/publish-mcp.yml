@@ -45,6 +45,21 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+      # ── Publish judges-cli npm package ───────────────────────
+
+      - name: Publish judges-cli to npm
+        run: |
+          cd packages/judges-cli
+          npm publish --provenance --access public || {
+            if npm view "@kevinrabun/judges-cli@$(node -p 'require("./package.json").version')" version > /dev/null 2>&1; then
+              echo "Version already published to npm — skipping"
+            else
+              exit 1
+            fi
+          }
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
       # ── Create GitHub Release (skip if already exists) ───────
 
       - name: Create GitHub Release
@@ -56,6 +71,25 @@ jobs:
           fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── Sync Wiki from README ────────────────────────────────
+
+      - name: Sync wiki Home.md from README
+        run: |
+          git clone "https://x-access-token:${GITHUB_TOKEN}@github.com/KevinRabun/judges.wiki.git" ../judges.wiki || true
+          if [ -d ../judges.wiki ]; then
+            npx tsx scripts/sync-wiki.ts
+            cd ../judges.wiki
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git diff --cached --quiet || git commit -m "docs: auto-sync wiki from README (${{ github.ref_name }})"
+            git push || echo "Wiki push failed — non-fatal"
+          else
+            echo "Wiki clone failed — skipping sync"
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # ── Publish to MCP Registry ─────────────────────────────
 
@@ -89,14 +123,16 @@ jobs:
 
       - name: Publish server to MCP Registry
         run: |
-          OUTPUT=$(./mcp-publisher publish 2>&1) && echo "$OUTPUT" || {
+          if OUTPUT=$(./mcp-publisher publish 2>&1); then
+            echo "$OUTPUT"
+          else
             if echo "$OUTPUT" | grep -qi "duplicate version"; then
               echo "Version already published to MCP Registry — skipping"
             else
               echo "$OUTPUT"
               exit 1
             fi
-          }
+          fi
 
       # ── Publish VS Code Extension to Marketplace ────────────
 

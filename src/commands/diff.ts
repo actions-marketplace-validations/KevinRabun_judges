@@ -105,43 +105,7 @@ function parseUnifiedDiff(diffText: string): DiffHunk[] {
 
 // ─── Language Detection ─────────────────────────────────────────────────────
 
-const EXT_TO_LANG: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".mjs": "javascript",
-  ".cjs": "javascript",
-  ".py": "python",
-  ".rs": "rust",
-  ".go": "go",
-  ".java": "java",
-  ".cs": "csharp",
-  ".rb": "ruby",
-  ".php": "php",
-  ".swift": "swift",
-  ".kt": "kotlin",
-  ".scala": "scala",
-  ".c": "c",
-  ".cpp": "cpp",
-  ".h": "c",
-  ".hpp": "cpp",
-  ".yaml": "yaml",
-  ".yml": "yaml",
-  ".json": "json",
-  ".tf": "terraform",
-  ".hcl": "terraform",
-  ".sh": "bash",
-  ".bash": "bash",
-  ".ps1": "powershell",
-  ".psm1": "powershell",
-};
-
-function detectLanguage(filePath: string): string | undefined {
-  const ext = extname(filePath.toLowerCase());
-  if (filePath.toLowerCase().includes("dockerfile")) return "dockerfile";
-  return EXT_TO_LANG[ext];
-}
+import { detectLanguageFromPath as detectLanguage } from "../ext-to-lang.js";
 
 // ─── Deletion Analysis ──────────────────────────────────────────────────────
 
@@ -189,7 +153,7 @@ const SECURITY_DELETION_PATTERNS: Array<{ pattern: RegExp; label: string; descri
  * Analyze removed lines for security-relevant deletions.
  * Returns findings for patterns that were deleted from the codebase.
  */
-function analyzeDeletions(removedLines: string[], filePath: string): Finding[] {
+function analyzeDeletions(removedLines: string[], _filePath: string): Finding[] {
   if (removedLines.length === 0) return [];
   const findings: Finding[] = [];
   const combinedRemoved = removedLines.join("\n");
@@ -247,8 +211,13 @@ function extractExportedSignatures(lines: string[]): Map<string, string> {
  */
 function countParams(paramStr: string): number {
   if (!paramStr.trim()) return 0;
-  // Handle generic type parameters by removing angle-bracket contents
-  const cleaned = paramStr.replace(/<[^>]*>/g, "");
+  // Handle generic type parameters by removing angle-bracket contents iteratively
+  let cleaned = paramStr;
+  let prev;
+  do {
+    prev = cleaned;
+    cleaned = cleaned.replace(/<[^>]*>/g, "");
+  } while (cleaned !== prev);
   return cleaned.split(",").length;
 }
 

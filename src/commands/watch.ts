@@ -14,54 +14,14 @@ import { resolve, extname, join, relative } from "path";
 import { evaluateWithTribunal, evaluateWithJudge } from "../evaluators/index.js";
 import { getJudge } from "../judges/index.js";
 import type { Finding } from "../types.js";
+import { detectLanguageFromPath, SUPPORTED_EXTENSIONS } from "../ext-to-lang.js";
 
 // ─── Language Detection ─────────────────────────────────────────────────────
 
-const WATCH_EXTENSIONS = new Set([
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".mjs",
-  ".cjs",
-  ".py",
-  ".rs",
-  ".go",
-  ".java",
-  ".cs",
-  ".cpp",
-  ".cc",
-  ".cxx",
-  ".h",
-  ".hpp",
-  ".ps1",
-  ".psm1",
-]);
-
-const EXT_TO_LANG: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".mjs": "javascript",
-  ".cjs": "javascript",
-  ".py": "python",
-  ".rs": "rust",
-  ".go": "go",
-  ".java": "java",
-  ".cs": "csharp",
-  ".cpp": "cpp",
-  ".cc": "cpp",
-  ".cxx": "cpp",
-  ".h": "c",
-  ".hpp": "cpp",
-  ".ps1": "powershell",
-  ".psm1": "powershell",
-};
+const WATCH_EXTENSIONS = SUPPORTED_EXTENSIONS;
 
 function detectLanguage(filePath: string): string {
-  const ext = extname(filePath.toLowerCase());
-  return EXT_TO_LANG[ext] || "typescript";
+  return detectLanguageFromPath(filePath) ?? "typescript";
 }
 
 // ─── Watch Arguments ────────────────────────────────────────────────────────
@@ -154,7 +114,13 @@ function debounce(fn: () => void, ms: number): () => void {
 
 // ─── Main Watch Command ────────────────────────────────────────────────────
 
-export function runWatch(argv: string[]): void {
+export interface WatchOptions {
+  /** Override the fs.watch function (useful for testing). */
+  fsWatch?: typeof fsWatch;
+}
+
+export function runWatch(argv: string[], options?: WatchOptions): void {
+  const watchFn = options?.fsWatch ?? fsWatch;
   const args = parseWatchArgs(argv);
   const target = resolve(args.path);
 
@@ -176,7 +142,7 @@ export function runWatch(argv: string[]): void {
 
   if (isDir) {
     // Watch directory recursively
-    const watcher = fsWatch(target, { recursive: true });
+    const watcher = watchFn(target, { recursive: true });
 
     watcher.on("change", (_event, filename) => {
       if (!filename) return;
@@ -206,7 +172,7 @@ export function runWatch(argv: string[]): void {
       }
     }, 300);
 
-    const watcher = fsWatch(target);
+    const watcher = watchFn(target);
     watcher.on("change", () => debouncedEval());
 
     // Run initial evaluation

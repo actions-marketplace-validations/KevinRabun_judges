@@ -3,28 +3,112 @@
 An MCP (Model Context Protocol) server that provides a panel of **45 specialized judges** to evaluate AI-generated code — acting as an independent quality gate regardless of which project is being reviewed. Combines **deterministic pattern matching & AST analysis** (instant, offline, zero LLM calls) with **LLM-powered deep-review prompts** that let your AI assistant perform expert-persona analysis across all 45 domains.
 
 **Highlights:**
+
 - Includes an **App Builder Workflow (3-step)** demo for release decisions, plain-language risk summaries, and prioritized fixes — see [Try the Demo](#2-try-the-demo).
 - Includes **V2 context-aware evaluation** with policy profiles, evidence calibration, specialty feedback, confidence scoring, and uncertainty reporting.
 - Includes **public repository URL reporting** to clone a repo, run the full tribunal, and output a consolidated markdown report.
+- **200+ deterministic auto-fix patches** (see `src/patches/index.ts`) plus LLM-powered deep review.
+
+> 🧪 Many commands in `printHelp` are experimental/roadmap. By default, we show GA commands only. Set `JUDGES_SHOW_EXPERIMENTAL=1` to reveal stubs; these may not be wired yet.
 
 [![CI](https://github.com/KevinRabun/judges/actions/workflows/ci.yml/badge.svg)](https://github.com/KevinRabun/judges/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/@kevinrabun/judges)](https://www.npmjs.com/package/@kevinrabun/judges)
 [![npm downloads](https://img.shields.io/npm/dw/@kevinrabun/judges)](https://www.npmjs.com/package/@kevinrabun/judges)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests](https://img.shields.io/badge/tests-1666-brightgreen)](https://github.com/KevinRabun/judges/actions)
+[![Tests](https://img.shields.io/badge/tests-3614-brightgreen)](https://github.com/KevinRabun/judges/actions)
+
+> 🔰 **Packages**
+> - **CLI**: `@kevinrabun/judges-cli` → binary `judges` (use `npx @kevinrabun/judges-cli eval --file app.ts`).
+> - **MCP/API**: `@kevinrabun/judges` → programmatic API + MCP server (`npm install @kevinrabun/judges`).
+> - **VS Code extension**: see [`vscode-extension/`](vscode-extension/README.md).
+> - **GitHub Action**: `uses: KevinRabun/judges@main` (see [CI quickstart](#github-action)).
+
+---
+
+## Quickstart
+
+### CLI (one-off)
+```bash
+# Using the CLI package (recommended)
+npx @kevinrabun/judges-cli eval --file src/app.ts
+
+# Show GA commands only (default)
+npx @kevinrabun/judges-cli --help
+
+# Show experimental/roadmap commands
+echo "JUDGES_SHOW_EXPERIMENTAL=1" >> $GITHUB_ENV
+npx @kevinrabun/judges-cli --help
+
+# License scan (supply-chain & license compliance)
+npx @kevinrabun/judges-cli license-scan --dir .
+```
+
+> **CLI vs API:** If you want to embed Judges in your app (MCP/API), install `@kevinrabun/judges`. For the command-line, use `@kevinrabun/judges-cli` (binary `judges`).
+
+### GitHub Action
+```yaml
+name: Judges
+on: [pull_request, push]
+jobs:
+  judges:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: KevinRabun/judges@main
+        with:
+          path: .
+          diff-only: true           # evaluate only changed lines in PRs (default true)
+          fail-on-findings: true    # fail on critical/high findings
+          upload-sarif: true        # upload SARIF to GitHub Code Scanning
+```
+
+### Programmatic API (MCP server included)
+```bash
+npm install @kevinrabun/judges
+```
+```ts
+import { evaluateCode } from "@kevinrabun/judges/api";
+const verdict = evaluateCode("const password = 'ProdSecret';", "typescript");
+console.log(verdict.overallVerdict, verdict.overallScore);
+```
+
+### MCP server
+
+The MCP server runs on stdio and is started by your MCP client (VS Code, Claude Desktop, etc.).
+Configure it in your MCP settings (e.g. `mcp.json`):
+
+```json
+{
+  "servers": {
+    "judges": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@kevinrabun/judges"]
+    }
+  }
+}
+```
+
+Or run the server directly:
+```bash
+npx @kevinrabun/judges
+# Starts the MCP server on stdio
+```
+
+> Config file: `.judgesrc.json` (supports `${ENV_VAR}` substitution via `expandEnvPlaceholders`). See [Configuration](#configuration).
 
 ---
 
 ## Why Judges?
 
-AI code generators (Copilot, Cursor, Claude, ChatGPT, etc.) write code fast — but they routinely produce **insecure defaults, missing auth, hardcoded secrets, and poor error handling**. Human reviewers catch some of this, but nobody reviews 44 dimensions consistently.
+AI code generators (Copilot, Cursor, Claude, ChatGPT, etc.) write code fast — but they routinely produce **insecure defaults, missing auth, hardcoded secrets, and poor error handling**. Human reviewers catch some of this, but nobody reviews 45 dimensions consistently.
 
 | | ESLint / Biome | SonarQube | Semgrep / CodeQL | **Judges** |
 |---|---|---|---|---|
 | **Scope** | Style + some bugs | Bugs + code smells | Security patterns | **45 domains**: security, cost, compliance, a11y, API design, cloud, UX, … |
 | **AI-generated code focus** | No | No | Partial | **Purpose-built** for AI output failure modes |
-| **Setup** | Config per project | Server + scanner | Cloud or local | **One command**: `npx @kevinrabun/judges eval file.ts` |
-| **Auto-fix patches** | Some | No | No | **114 deterministic patches** — instant, offline |
+| **Setup** | Config per project | Server + scanner | Cloud or local | **One command**: `npx @kevinrabun/judges-cli eval file.ts` |
+| **Auto-fix patches** | Some | No | No | **200+ deterministic patches** — instant, offline |
 | **Non-technical output** | No | Dashboard | No | **Plain-language findings** with What/Why/Next |
 | **MCP native** | No | No | No | **Yes** — works inside Copilot, Claude, Cursor |
 | **SARIF output** | No | Yes | Yes | **Yes** — upload to GitHub Code Scanning |
@@ -40,11 +124,19 @@ AI code generators (Copilot, Cursor, Claude, ChatGPT, etc.) write code fast — 
 
 ## Quick Start
 
+> Prereqs: Node.js **>=18** (>=20 recommended), `npx` available. The `judges` CLI binary ships with **@kevinrabun/judges-cli** (preferred) and also works via `npx @kevinrabun/judges`.
+>
+> Packages:
+> - **CLI:** `npm install -g @kevinrabun/judges-cli` (or `npx @kevinrabun/judges-cli ...`)
+> - **MCP/API:** `npm install @kevinrabun/judges`
+
+Use `@kevinrabun/judges` for the MCP server and programmatic API. Use `@kevinrabun/judges-cli` when you want the `judges` terminal command.
+
 ### Try it now (no clone needed)
 
 ```bash
-# Install globally
-npm install -g @kevinrabun/judges
+# Install the CLI globally
+npm install -g @kevinrabun/judges-cli
 
 # Evaluate any file
 judges eval src/app.ts
@@ -79,6 +171,15 @@ judges eval --min-score 80 src/api.ts
 # One-line summary for scripts
 judges eval --summary src/api.ts
 
+# Agentic skills (orchestrated judge sets)
+judges skill ai-code-review --file src/app.ts
+judges skill security-review --file src/api.ts --format json
+judges skill release-gate --file src/app.ts
+judges skills   # list available skills
+
+> Full catalog: [`docs/skills.md`](docs/skills.md)
+
+
 # List all 45 judges
 judges list
 ```
@@ -95,6 +196,9 @@ judges fix src/app.ts
 # Apply patches directly
 judges fix src/app.ts --apply
 
+# License compliance scan (copyleft/unknown detection)
+judges license-scan --format json --risk high
+
 # Watch mode — re-evaluate on file save
 judges watch src/
 
@@ -106,6 +210,15 @@ git diff HEAD~1 | judges diff
 
 # Analyze dependencies for supply-chain risks
 judges deps --path . --format json
+
+# Run GitHub App server (zero-config PR reviews)
+judges app serve --port 4567
+
+# Run GitHub PR review (gh CLI required)
+judges review --pr 123 --repo owner/name --diff-only
+
+# Auto-tune presets and configs
+judges tune --dir . --apply
 
 # Create a baseline file to suppress known findings
 judges baseline create --file src/api.ts -o baseline.json
@@ -133,6 +246,33 @@ judges hook install
 # Uninstall pre-commit hook
 judges hook uninstall
 ```
+
+> 🔎 Tip: The CLI help now defaults to **GA commands only**. To see experimental/roadmap commands, run:
+>
+> ```bash
+> JUDGES_SHOW_EXPERIMENTAL=1 judges --help
+> ```
+
+### GitHub App (self-hosted webhook)
+
+Run a zero-config PR reviewer as a GitHub App:
+
+```bash
+# Run the webhook server locally
+judges app serve --port 4567
+```
+
+**Required env vars:**
+- `JUDGES_APP_ID` – GitHub App ID
+- `JUDGES_PRIVATE_KEY` or `JUDGES_PRIVATE_KEY_PATH` – PEM private key
+- `JUDGES_WEBHOOK_SECRET` – signature verification secret
+
+Optional:
+- `JUDGES_MIN_SEVERITY` (default: `medium`)
+- `JUDGES_MAX_COMMENTS` (default: 25)
+- `JUDGES_TEST_DRY_RUN=1` to avoid live network calls during tests
+
+For local testing, you can expose <code>http://localhost:4567/webhook</code> via <code>ngrok http 4567</code> and configure the GitHub App webhook URL accordingly.
 
 ### Use in GitHub Actions
 
@@ -427,13 +567,13 @@ Evaluate a file with all 45 judges or a single judge.
 | `--file <path>` / positional | File to evaluate |
 | `--judge <id>` / `-j <id>` | Single judge mode |
 | `--language <lang>` / `-l <lang>` | Language hint (auto-detected from extension) |
-| `--format <fmt>` / `-f <fmt>` | Output format: `text`, `json`, `sarif`, `markdown`, `html`, `junit`, `codeclimate` |
+| `--format <fmt>` / `-f <fmt>` | Output format: `text`, `json`, `sarif`, `markdown`, `html`, `pdf`, `junit`, `codeclimate`, `github-actions` |
 | `--output <path>` / `-o <path>` | Write output to file |
 | `--fail-on-findings` | Exit with code 1 if verdict is FAIL |
 | `--baseline <path>` / `-b <path>` | JSON baseline file — suppress known findings |
 | `--summary` | Print a single summary line (ideal for scripts) |
 | `--config <path>` | Load a `.judgesrc` / `.judgesrc.json` config file |
-| `--preset <name>` | Use a named preset: `strict`, `lenient`, `security-only`, `startup`, `compliance`, `performance` |
+| `--preset <name>` | Use a named preset (see [Named Presets](#named-presets) for all 22 options) |
 | `--min-score <n>` | Exit with code 1 if overall score is below this threshold |
 | `--verbose` | Print timing and debug information |
 | `--quiet` | Suppress non-essential output |
@@ -573,10 +713,26 @@ Use `--preset` to apply pre-configured evaluation settings:
 |--------|-------------|
 | `strict` | All severities, all judges — maximum thoroughness |
 | `lenient` | Only high and critical findings — fast and focused |
-| `security-only` | Security judges only — cybersecurity, data-security, authentication, logging-privacy |
+| `security-only` | Security-focused — disables non-security judges (cost, scalability, docs, a11y, i18n, UX, etc.) |
 | `startup` | Skip compliance, sovereignty, i18n judges — move fast |
 | `compliance` | Only compliance, data-sovereignty, authentication — regulatory focus |
 | `performance` | Only performance, scalability, caching, cost-effectiveness |
+| `react` | Tuned for React/Next.js apps — enables accessibility, XSS protection |
+| `express` | Tuned for Express.js APIs — middleware security, auth, CORS, rate limiting |
+| `fastapi` | Tuned for Python FastAPI — input validation, async patterns, API security |
+| `django` | Tuned for Django apps — template security, ORM misuse, CSRF |
+| `spring-boot` | Tuned for Java Spring Boot — injection, configuration, actuator security |
+| `rails` | Tuned for Ruby on Rails — mass assignment, CSRF, SQL injection |
+| `nextjs` | Tuned for Next.js — server/client security, API routes, SSR/ISR |
+| `terraform` | Tuned for Terraform/OpenTofu IaC — infrastructure security, compliance |
+| `kubernetes` | Tuned for K8s manifests — security contexts, RBAC, resource limits |
+| `onboarding` | Smart defaults for first-time adoption — suppresses noisy rules |
+| `fintech` | Financial services — PCI DSS, cryptography, authentication, audit |
+| `healthtech` | Healthcare — HIPAA compliance, data sovereignty, encryption, audit trails |
+| `saas` | Multi-tenant SaaS — tenant isolation, rate limiting, scalability |
+| `government` | Government/public sector — compliance, sovereignty, authentication |
+| `open-source` | Open-source projects — documentation, backwards compatibility, security, dependency health |
+| `ai-review` | AI-generated code review — hallucination detection, security, authentication, correctness |
 
 ```bash
 judges eval --preset security-only src/api.ts
@@ -679,7 +835,7 @@ The tribunal operates in three layers:
 
 2. **AST-Based Structural Analysis** — The Code Structure judge (`STRUCT-*` rules) uses real Abstract Syntax Tree parsing to measure cyclomatic complexity, nesting depth, function length, parameter count, dead code, and type safety with precision that regex cannot achieve. All supported languages — **TypeScript, JavaScript, Python, Rust, Go, Java, C#, and C++** — are parsed via **tree-sitter WASM grammars** (real syntax trees compiled to WebAssembly, in-process, zero native dependencies). A scope-tracking structural parser is kept as a fallback when WASM grammars are unavailable. No external AST server required.
 
-3. **LLM-Powered Deep Analysis (Prompts)** — The server exposes MCP prompts (e.g., `judge-data-security`, `full-tribunal`) that provide each judge's expert persona as a system prompt. When used by an LLM-based client (Copilot, Claude, Cursor, etc.), the host LLM performs deeper, context-aware probabilistic analysis beyond what static patterns can detect. This is where the `systemPrompt` on each judge comes alive — Judges itself makes no LLM calls, but it provides the expert criteria so your AI assistant can act as 45 specialized reviewers.
+3. **LLM-Powered Deep Analysis (Prompts)** — The server exposes MCP prompts (e.g., `judge-data-security`, `judge-cybersecurity`) that provide each judge's expert persona as a system prompt. When used by an LLM-based client (Copilot, Claude, Cursor, etc.), the host LLM performs deeper, context-aware probabilistic analysis beyond what static patterns can detect. This is where the `systemPrompt` on each judge comes alive — Judges itself makes no LLM calls, but it provides the expert criteria so your AI assistant can act as 45 specialized reviewers.
 
 ---
 
@@ -687,7 +843,7 @@ The tribunal operates in three layers:
 
 Judges Panel is a **dual-layer** review system: instant **deterministic tools** (offline, no API keys) for pattern and AST analysis, plus **45 expert-persona MCP prompts** that unlock LLM-powered deep analysis when connected to an AI client. It does not try to be a CVE scanner or a linter. Those capabilities belong in dedicated MCP servers that an AI agent can orchestrate alongside Judges.
 
-### Built-in AST Analysis (v2.0.0+)
+### Built-in AST Analysis
 
 Unlike earlier versions that recommended a separate AST MCP server, Judges Panel now includes **real AST-based structural analysis** out of the box:
 
@@ -723,7 +879,7 @@ When your AI coding assistant connects to multiple MCP servers, each one contrib
   │   Judges     │  │  CVE / │  │ Linter │
   │   Panel      │  │  SBOM  │  │ Server │
   │ ─────────────│  └────────┘  └────────┘
-  │ 36 Heuristic │   Vuln DB     Style &
+  │ 44 Heuristic │   Vuln DB     Style &
   │   judges     │   scanning    correctness
   │ + AST judge  │
   └──────────────┘
@@ -944,9 +1100,65 @@ Analyze a dependency manifest file for supply-chain risks, version pinning issue
 | `manifestType` | string | yes | File type: `package.json`, `requirements.txt`, etc. |
 | `context` | string | no | Optional context |
 
+### `evaluate_git_diff`
+Evaluate only **changed lines** from a git diff. Provide either `repoPath` for a live git diff or `diffText` for a pre-computed unified diff.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `repoPath` | string | conditional | Absolute path to the git repository |
+| `base` | string | no | Git ref to diff against (default: `HEAD~1`) |
+| `diffText` | string | conditional | Pre-computed unified diff text |
+| `confidenceFilter` | number | no | Minimum confidence threshold for findings (0–1) |
+| `autoTune` | boolean | no | Apply feedback-driven auto-tuning (default: false) |
+| `maxPromptChars` | number | no | Max character budget for LLM prompts (default: 100000, 0 = unlimited) |
+| `config` | object | no | Inline configuration |
+
+### `re_evaluate_with_context`
+Re-run the tribunal with **prior findings as context** for iterative refinement. Supports dispute resolution, developer context injection, and focus-area filtering.
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `code` | string | yes | Source code to re-evaluate |
+| `language` | string | yes | Programming language |
+| `disputedRuleIds` | string[] | no | Rule IDs the developer disputes as false positives |
+| `acceptedRuleIds` | string[] | no | Rule IDs the developer accepts |
+| `developerContext` | string | no | Free-form explanation of developer intent |
+| `focusAreas` | string[] | no | Specific areas to focus on (e.g., `["security"]`) |
+| `confidenceFilter` | number | no | Minimum confidence threshold (default: 0.5) |
+| `filePath` | string | no | File path for context-aware evaluation |
+| `deepReview` | boolean | no | Include LLM deep-review prompt section |
+| `relatedFiles` | array | no | Cross-file context `{ path, snippet, relationship? }[]` |
+| `maxPromptChars` | number | no | Max character budget for LLM prompts (default: 100000, 0 = unlimited) |
+
+### Additional MCP Tools
+
+| Tool | Description |
+|------|-------------|
+| `evaluate_file` | Read a file from disk and submit it to the full panel. Auto-detects language from extension. |
+| `evaluate_code_streaming` | Streaming evaluation — returns per-judge results as each judge completes with running aggregates. |
+| `evaluate_focused` | Run only specified judges. Use after an initial full evaluation to re-check specific areas. |
+| `evaluate_batch` | Evaluate multiple code files in a single call. Returns per-file verdicts plus aggregate statistics. |
+| `evaluate_then_fix` | Evaluate code and automatically generate fix patches for all findings with auto-fix support. |
+| `evaluate_with_progress` | Evaluate with progress callbacks for long-running evaluations. |
+| `evaluate_policy_aware` | Policy-aware evaluation with named profiles (startup, regulated, healthcare, fintech, public-sector). |
+| `fix_code` | Evaluate code and apply all available auto-fix patches. Returns fixed code with applied/remaining summary. |
+| `explain_finding` | Explain a finding in plain language with OWASP/CWE references, risk context, and remediation guidance. |
+| `triage_finding` | Set triage status of a finding (accepted-risk, deferred, wont-fix, false-positive) with attribution. |
+| `record_feedback` | Record user feedback (true-positive, false-positive, wont-fix) to calibrate confidence scores. |
+| `get_finding_stats` | Finding lifecycle statistics: open, fixed, recurring, and triaged counts plus trends. |
+| `get_suppression_analytics` | Analyze suppression patterns: FP rates by rule, suppression rates, auto-suppress candidates. |
+| `list_triaged_findings` | List triaged findings, optionally filtered by triage status. |
+| `benchmark_gate` | Run benchmarks against quality thresholds. Returns pass/fail with F1, precision, recall metrics. |
+| `run_benchmark` | Run the full benchmark suite with per-judge, per-category, per-difficulty breakdowns. |
+| `scaffold_judge` | Generate boilerplate files to add a new judge: definition, evaluator skeleton, and registration. |
+| `scaffold_plugin` | Generate a starter plugin template with custom rules, judges, and lifecycle hooks. |
+| `session_status` | Current evaluation session state: evaluation count, frameworks, verdict history, stability. |
+| `list_files` | List files and directories in the workspace for project exploration. |
+| `read_file` | Read file contents from the workspace. |
+
 #### Judge IDs
 
-`data-security` · `cybersecurity` · `cost-effectiveness` · `scalability` · `cloud-readiness` · `software-practices` · `accessibility` · `api-design` · `reliability` · `observability` · `performance` · `compliance` · `data-sovereignty` · `testing` · `documentation` · `internationalization` · `dependency-health` · `concurrency` · `ethics-bias` · `maintainability` · `error-handling` · `authentication` · `database` · `caching` · `configuration-management` · `backwards-compatibility` · `portability` · `ux` · `logging-privacy` · `rate-limiting` · `ci-cd` · `code-structure` · `agent-instructions` · `ai-code-safety` · `framework-safety` · `iac-security` · `false-positive-review`
+`data-security` · `cybersecurity` · `security` · `cost-effectiveness` · `scalability` · `cloud-readiness` · `software-practices` · `accessibility` · `api-design` · `api-contract` · `reliability` · `observability` · `performance` · `compliance` · `data-sovereignty` · `testing` · `documentation` · `internationalization` · `dependency-health` · `concurrency` · `ethics-bias` · `maintainability` · `error-handling` · `authentication` · `database` · `caching` · `configuration-management` · `backwards-compatibility` · `portability` · `ux` · `logging-privacy` · `rate-limiting` · `ci-cd` · `code-structure` · `agent-instructions` · `ai-code-safety` · `framework-safety` · `iac-security` · `hallucination-detection` · `intent-alignment` · `multi-turn-coherence` · `model-fingerprint` · `over-engineering` · `logic-review` · `false-positive-review`
 
 ---
 
@@ -1002,7 +1214,6 @@ Each judge has a corresponding prompt for LLM-powered deep analysis:
 | `judge-over-engineering` | Deep review of unnecessary abstractions, wrapper-mania, premature generalization |
 | `judge-logic-review` | Deep review of logic correctness, semantic mismatches, and dead code in AI-generated code |
 | `judge-false-positive-review` | Meta-judge review of pattern-based findings for false positive detection and accuracy |
-| `full-tribunal` | all 45 judges in a single prompt |
 <!-- PROMPTS_TABLE_END -->
 
 ---
@@ -1025,22 +1236,32 @@ Create a `.judgesrc.json` (or `.judgesrc`) file in your project root to customiz
   "languages": ["typescript", "python"],
   "format": "text",
   "failOnFindings": false,
-  "baseline": ""
+  "baseline": "",
+  "regulatoryScope": ["GDPR", "PCI-DSS", "SOC2"],
+  "consensusThreshold": 0.7
 }
 ```
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `$schema` | `string` | — | JSON Schema URL for IDE validation |
-| `preset` | `string` | — | Named preset: `strict`, `lenient`, `security-only`, `startup`, `compliance`, `performance` |
+| `preset` | `string` | — | Named preset (see [Named Presets](#named-presets) for all 22 options) |
 | `minSeverity` | `string` | `"info"` | Minimum severity to report: `critical` · `high` · `medium` · `low` · `info` |
 | `disabledRules` | `string[]` | `[]` | Rule IDs or prefix wildcards to suppress (e.g. `"COST-*"`, `"SEC-003"`) |
 | `disabledJudges` | `string[]` | `[]` | Judge IDs to skip entirely (e.g. `"cost-effectiveness"`) |
 | `ruleOverrides` | `object` | `{}` | Per-rule overrides keyed by rule ID or wildcard — `{ disabled?: boolean, severity?: string }` |
 | `languages` | `string[]` | `[]` | Restrict analysis to specific languages (empty = all) |
-| `format` | `string` | `"text"` | Default output format: `text` · `json` · `sarif` · `markdown` · `html` · `junit` · `codeclimate` |
+| `format` | `string` | `"text"` | Default output format: `text` · `json` · `sarif` · `markdown` · `html` · `pdf` · `junit` · `codeclimate` · `github-actions` |
 | `failOnFindings` | `boolean` | `false` | Exit code 1 when verdict is `fail` — useful for CI gates |
 | `baseline` | `string` | `""` | Path to a baseline JSON file — matching findings are suppressed |
+| `plugins` | `string[]` | `[]` | Plugin module specifiers (npm packages or relative paths) that export custom judges |
+| `judgeWeights` | `object` | `{}` | Weighted importance per judge for aggregated scoring (e.g. `{ "cybersecurity": 2.0 }`) |
+| `failOnScoreBelow` | `number` | — | Minimum score (0–100) for the run to pass; complements `failOnFindings` |
+| `regulatoryScope` | `string[]` | — | Regulatory frameworks in scope (e.g. `["GDPR", "PCI-DSS"]`). Findings citing ONLY out-of-scope frameworks are suppressed. Run `judges list --frameworks` for supported values. |
+| `consensusThreshold` | `number` | — | Consensus suppression (0–1). If this fraction of judges report zero findings, minority findings are suppressed. Recommended: `0.7` for CI. |
+| `escalationThreshold` | `number` | — | Confidence threshold (0–1) below which findings are flagged for human review |
+| `overrides` | `array` | `[]` | Path-scoped config overrides (e.g. `[{ "files": "**/*.test.ts", "disabledJudges": ["documentation"] }]`) |
+| `customRules` | `array` | `[]` | User-defined regex-based rules for business logic validation |
 
 All evaluation tools (CLI and MCP) accept the same configuration fields via `--config <path>` or inline `config` parameter.
 
@@ -1076,6 +1297,38 @@ Patches include `oldText`, `newText`, `startLine`, and `endLine` for automated a
 ### Cross-Evaluator Deduplication
 
 When multiple judges flag the same issue (e.g., both Data Security and Cybersecurity detect SQL injection on line 15), findings are automatically deduplicated. The highest-severity finding wins, and the description is annotated with cross-references (e.g., *"Also identified by: CYBER-003"*).
+
+### Human Focus Guide
+
+Every tribunal evaluation includes a `humanFocusGuide` that categorizes findings into three buckets for human reviewers:
+
+| Bucket | Description | When to use |
+|--------|-------------|-------------|
+| **✅ Trust** | High-confidence (≥80%), evidence-backed findings with AST/taint confirmation | Act directly — these have strong automated evidence |
+| **🔍 Verify** | Lower-confidence or absence-based findings | Use your judgment — the issue may exist elsewhere in the project |
+| **🔦 Blind Spots** | Areas automated analysis cannot evaluate | Focus your manual review time here |
+
+Blind spots are detected from code characteristics: complex branching logic, external service calls, financial calculations, PII handling, state machines, and complex regex. The guide appears in CLI text/markdown output, JSON/SARIF output, and GitHub Action step summaries.
+
+### Regulatory Scope
+
+Configure which regulatory frameworks apply to your project in `.judgesrc`:
+
+```json
+{ "regulatoryScope": ["GDPR", "PCI-DSS", "SOC2"] }
+```
+
+Findings that cite ONLY out-of-scope frameworks are suppressed. Findings with no regulatory reference (general code quality) are always kept. Run `judges list --frameworks` to see all 17 supported frameworks (GDPR, CCPA, HIPAA, PCI-DSS, SOC2, SOX, COPPA, FedRAMP, NIST, ISO27001, ePrivacy, DORA, NIS2, EU-AI-Act, and more).
+
+### Self-Teaching Amendments
+
+The LLM benchmark system auto-generates precision amendments for judges with high false-positive rates. Amendments are data-driven corrections injected into prompts that improve accuracy over successive benchmark runs.
+
+The self-teaching loop:
+1. Run benchmark → analyzer identifies judges below 70% precision
+2. Generates targeted amendments (e.g., "Judge ERR: do not flag clean Express code with framework error middleware")
+3. Next benchmark run loads amendments → precision improves
+4. Run `judges codify-amendments` to bake amendments permanently into the distributed package
 
 ### Taint Flow Analysis
 
@@ -1141,7 +1394,8 @@ judges/
 │   ├── config.ts             # .judgesrc configuration parser and validation
 │   ├── errors.ts             # Custom error types (ConfigError, EvaluationError, ParseError)
 │   ├── language-patterns.ts  # Multi-language regex pattern constants and helpers
-│   ├── plugins.ts            # Plugin system for custom rules
+│   ├── judge-registry.ts     # Unified JudgeRegistry — single source of truth for all judges
+│   ├── plugins.ts            # Plugin API façade (delegates to JudgeRegistry)
 │   ├── scoring.ts            # Confidence scoring and calibration
 │   ├── dedup.ts              # Finding deduplication engine
 │   ├── fingerprint.ts        # Finding fingerprint generation
@@ -1159,7 +1413,7 @@ judges/
 │   ├── evaluators/           # Analysis engine for each judge
 │   │   ├── index.ts          # evaluateWithJudge(), evaluateWithTribunal(), evaluateProject(), etc.
 │   │   ├── shared.ts         # Scoring, verdict logic, markdown formatters
-│   │   └── *.ts              # One analyzer per judge (39 files)
+│   │   └── *.ts              # One analyzer per judge (45 files)
 │   ├── formatters/           # Output formatters
 │   │   ├── sarif.ts              # SARIF 2.1.0 output
 │   │   ├── html.ts               # Self-contained HTML report (dark/light theme, filters)
@@ -1186,18 +1440,18 @@ judges/
 │   │   └── config-share.ts       # Shareable team/org configuration
 │   ├── presets.ts            # Named evaluation presets (strict, lenient, security-only, …)
 │   ├── patches/
-│   │   └── index.ts              # 53 deterministic auto-fix patch rules
+│   │   └── index.ts              # 201 deterministic auto-fix patch rules
 │   ├── tools/                # MCP tool registrations
 │   │   ├── register.ts           # Tool registration orchestrator
 │   │   ├── register-evaluation.ts    # Evaluation tools (evaluate_code, etc.)
 │   │   ├── register-workflow.ts      # Workflow tools (app builder, reports, etc.)
-│   │   ├── prompts.ts            # MCP prompt registrations (per-judge + full-tribunal)
+│   │   ├── prompts.ts            # MCP prompt registrations (per-judge prompts)
 │   │   └── schemas.ts            # Zod schemas for tool parameters
 │   ├── reports/
 │   │   └── public-repo-report.ts   # Public repo clone + full tribunal report generation
 │   └── judges/               # Judge definitions (id, name, domain, system prompt)
-│       ├── index.ts          # JUDGES array, getJudge(), getJudgeSummaries()
-│       └── *.ts              # One definition per judge (39 files)
+│       ├── index.ts          # Side-effect imports + re-exports (JUDGES, getJudge, getJudgeSummaries)
+│       └── *.ts              # One self-registering definition per judge (45 files)
 ├── scripts/
 │   ├── generate-public-repo-report.ts  # Run: npm run report:public-repo -- --repoUrl <url>
 │   ├── daily-popular-repo-autofix.ts   # Run: npm run automation:daily-popular
@@ -1263,6 +1517,8 @@ judges/
 | `judges config import <src>` | Import a shared configuration |
 | `judges compare` | Compare judges against other code review tools |
 | `judges list` | List all 45 judges with domains and descriptions |
+| `judges list --frameworks` | List supported regulatory frameworks and `.judgesrc` usage |
+| `judges codify-amendments` | Bake self-teaching amendments into judge source files |
 
 ---
 
@@ -1337,7 +1593,7 @@ const sarif = findingsToSarif(verdict.evaluations.flatMap(e => e.findings));
 | `@kevinrabun/judges/codeclimate` | CodeClimate/GitLab Code Quality JSON |
 | `@kevinrabun/judges/badge` | SVG and text badge generator |
 | `@kevinrabun/judges/diagnostics` | Diagnostics formatter |
-| `@kevinrabun/judges/plugins` | Plugin system API |
+| `@kevinrabun/judges/plugins` | Plugin system API (see [Plugin Guide](docs/plugin-guide.md)) |
 | `@kevinrabun/judges/fingerprint` | Finding fingerprint utilities |
 | `@kevinrabun/judges/comparison` | Tool comparison benchmarks |
 

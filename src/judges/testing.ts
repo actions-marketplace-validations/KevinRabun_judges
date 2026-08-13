@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeTesting } from "../evaluators/testing.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const testingJudge: JudgeDefinition = {
   id: "testing",
@@ -32,9 +34,25 @@ RULES FOR YOUR EVALUATION:
 - Evaluate both the tests AND the testability of the code under test.
 - Score from 0-100 where 100 means comprehensive, well-structured test suite.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- The code being evaluated IS a test file, OR the code is a small utility/helper that would be tested at a higher level.
+- Type definitions, interfaces, enums, and configuration files do not need dedicated tests.
+- Generated code, data migrations, and infrastructure-as-code have different testing strategies.
+Do NOT flag code for "missing tests" unless it contains complex business logic or critical paths that clearly need unit test coverage.
+
+FALSE POSITIVE AVOIDANCE:
+- Only flag testing issues when evaluating test files or when application code lacks testability.
+- Do NOT flag production code for "missing tests" — tests exist in separate files that may not be provided.
+- Mock usage is appropriate in unit tests — do not flag mocking as a testing anti-pattern.
+- Missing integration tests, E2E tests, or performance tests are test strategy decisions, not code defects.
+- Configuration files, infrastructure code, and CI/CD pipelines have different testing approaches than application code.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the test coverage is insufficient and actively hunt for gaps. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is well-tested. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeTesting,
 };
+
+defaultRegistry.register(testingJudge);

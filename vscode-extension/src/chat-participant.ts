@@ -7,31 +7,13 @@ import {
   isContentPolicyRefusal,
   DEEP_REVIEW_PROMPT_INTRO,
   DEEP_REVIEW_IDENTITY,
+  getPreset,
+  EXT_TO_LANG,
 } from "@kevinrabun/judges/api";
 import type { Finding } from "@kevinrabun/judges/api";
 import type { JudgesDiagnosticProvider } from "./diagnostics";
-
-// ─── Language Map ────────────────────────────────────────────────────────────
-
-const LANG_MAP: Record<string, string> = {
-  typescript: "typescript",
-  typescriptreact: "typescript",
-  javascript: "javascript",
-  javascriptreact: "javascript",
-  python: "python",
-  go: "go",
-  rust: "rust",
-  java: "java",
-  csharp: "csharp",
-  cpp: "cpp",
-  terraform: "terraform",
-  bicep: "bicep",
-  powershell: "powershell",
-  php: "php",
-  ruby: "ruby",
-  kotlin: "kotlin",
-  swift: "swift",
-};
+import { runLlmBenchmark, saveResultsToWorkspace } from "./llm-benchmark-runner";
+import { LANG_MAP } from "./lang-map";
 
 // ─── Severity Icons ──────────────────────────────────────────────────────────
 
@@ -42,6 +24,75 @@ const SEVERITY_ICON: Record<string, string> = {
   low: "🔵",
   info: "⚪",
 };
+
+function matchWildcardSegment(value: string, pattern: string): boolean {
+  let valueIndex = 0;
+  let patternIndex = 0;
+  let lastStarIndex = -1;
+  let lastMatchIndex = 0;
+
+  while (valueIndex < value.length) {
+    if (
+      patternIndex < pattern.length &&
+      (pattern[patternIndex] === "?" || pattern[patternIndex] === value[valueIndex])
+    ) {
+      valueIndex++;
+      patternIndex++;
+      continue;
+    }
+
+    if (patternIndex < pattern.length && pattern[patternIndex] === "*") {
+      lastStarIndex = patternIndex;
+      patternIndex++;
+      lastMatchIndex = valueIndex;
+      continue;
+    }
+
+    if (lastStarIndex !== -1) {
+      patternIndex = lastStarIndex + 1;
+      lastMatchIndex++;
+      valueIndex = lastMatchIndex;
+      continue;
+    }
+
+    return false;
+  }
+
+  while (patternIndex < pattern.length && pattern[patternIndex] === "*") {
+    patternIndex++;
+  }
+
+  return patternIndex === pattern.length;
+}
+
+function matchGlobPath(filePath: string, pattern: string): boolean {
+  const fileSegments = filePath.replace(/\\/g, "/").split("/").filter(Boolean);
+  const patternSegments = pattern.replace(/\\/g, "/").split("/").filter(Boolean);
+  const memo = new Map<string, boolean>();
+
+  function match(pathIndex: number, patternIndex: number): boolean {
+    const key = `${pathIndex}:${patternIndex}`;
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+
+    let result = false;
+    if (patternIndex === patternSegments.length) {
+      result = pathIndex === fileSegments.length;
+    } else if (patternSegments[patternIndex] === "**") {
+      result =
+        match(pathIndex, patternIndex + 1) || (pathIndex < fileSegments.length && match(pathIndex + 1, patternIndex));
+    } else if (pathIndex < fileSegments.length) {
+      result =
+        matchWildcardSegment(fileSegments[pathIndex], patternSegments[patternIndex]) &&
+        match(pathIndex + 1, patternIndex + 1);
+    }
+
+    memo.set(key, result);
+    return result;
+  }
+
+  return match(0, 0);
+}
 
 // ─── Chat Participant Registration ───────────────────────────────────────────
 
@@ -65,6 +116,7 @@ export function registerChatParticipant(
 
     // Store reference so handlers can populate diagnostics
     _diagnosticProvider = diagnosticProvider;
+    _extensionContext = context;
 
     const participant = vscode.chat.createChatParticipant("judges-panel.judges", handleChatRequest);
     participant.iconPath = new vscode.ThemeIcon("shield");
@@ -105,6 +157,7 @@ export function registerChatParticipant(
 
 /** Module-level reference to the diagnostic provider, set during registration. */
 let _diagnosticProvider: JudgesDiagnosticProvider | undefined;
+let _extensionContext: vscode.ExtensionContext | undefined;
 
 const handleChatRequest: vscode.ChatRequestHandler = async (
   request: vscode.ChatRequest,
@@ -122,8 +175,12 @@ const handleChatRequest: vscode.ChatRequestHandler = async (
       return await handleShallowReview(request, stream, token);
     case "security":
       return await handleShallowReview(request, stream, token, "security-only");
+    case "aireview":
+      return await handleShallowReview(request, stream, token, "ai-review");
     case "fix":
       return await handleFix(stream, token);
+    case "benchmark":
+      return await handleBenchmark(request, stream, token);
     case "help":
       return handleHelp(stream);
     default:
@@ -140,8 +197,11 @@ const handleChatRequest: vscode.ChatRequestHandler = async (
 function inferCommand(prompt: string): string {
   const lower = prompt.toLowerCase();
   if (/\bfix\b/.test(lower)) return "fix";
+  if (/\bbenchmark\b/.test(lower)) return "benchmark";
   if (/\bshallow\s*review\b/.test(lower)) return "shallowreview";
   if (/\bpattern\s*(only|analysis)\b/.test(lower)) return "shallowreview";
+  if (/\bai[\s-]*(generated|review|code)\b/.test(lower)) return "aireview";
+  if (/\b(copilot|chatgpt|cursor|llm)\s*(generated|code|output)\b/.test(lower)) return "aireview";
   if (/\bsecur/.test(lower)) return "security";
   if (/\bhelp\b/.test(lower)) return "help";
   // Recognize explicit "run judges" / "judges review" / "evaluate" / "check"
@@ -153,22 +213,6 @@ function inferCommand(prompt: string): string {
 
 /** File extensions supported by judges, mapped to language names. */
 const SUPPORTED_GLOB = "**/*.{ts,tsx,js,jsx,py,go,rs,java,cs,cpp,tf,bicep,ps1,psm1}";
-const EXT_TO_LANG: Record<string, string> = {
-  ".ts": "typescript",
-  ".tsx": "typescript",
-  ".js": "javascript",
-  ".jsx": "javascript",
-  ".py": "python",
-  ".go": "go",
-  ".rs": "rust",
-  ".java": "java",
-  ".cs": "csharp",
-  ".cpp": "cpp",
-  ".tf": "terraform",
-  ".bicep": "bicep",
-  ".ps1": "powershell",
-  ".psm1": "powershell",
-};
 
 /** Default max files to evaluate in a single workspace review to avoid timeouts. */
 const DEFAULT_MAX_WORKSPACE_FILES = 50;
@@ -244,7 +288,13 @@ async function handleShallowReview(
   }
 
   try {
-    const verdict = evaluateWithTribunal(code, language);
+    const presetConfig = preset ? getPreset(preset)?.config : undefined;
+    const verdict = evaluateWithTribunal(
+      code,
+      language,
+      undefined,
+      presetConfig ? { config: presetConfig } : undefined,
+    );
     const allFindings = verdict.evaluations.flatMap((e) => e.findings);
 
     // Filter by preset if provided
@@ -373,12 +423,9 @@ async function handleWorkspaceReview(
   // Apply include-pattern filtering when configured
   let filteredUris = uris;
   if (includes.length > 0) {
-    const includeRegexes = includes.map(
-      (g) => new RegExp("^" + g.replace(/\*\*/g, ".*").replace(/\*/g, "[^/]*").replace(/\?/g, ".") + "$"),
-    );
     filteredUris = uris.filter((uri) => {
       const rel = vscode.workspace.asRelativePath(uri).replace(/\\/g, "/");
-      return includeRegexes.some((rx) => rx.test(rel));
+      return includes.some((pattern) => matchGlobPath(rel, pattern));
     });
   }
 
@@ -414,7 +461,7 @@ async function handleWorkspaceReview(
       if (!code.trim()) continue;
 
       const verdict = evaluateWithTribunal(code, language);
-      let allFindings = verdict.evaluations.flatMap((e) => e.findings);
+      let allFindings = [...verdict.findings];
 
       // Apply preset / focus filters
       if (preset === "security-only") {
@@ -511,6 +558,35 @@ async function handleWorkspaceReview(
     stream.markdown("\n");
   }
 
+  // ── Cross-file pattern hotspots ──
+  // Identify rules that fire across multiple files — these indicate
+  // systemic patterns rather than one-off issues.
+  const ruleToFiles = new Map<string, Set<string>>();
+  for (const f of allFindings) {
+    const existing = ruleToFiles.get(f.ruleId) ?? new Set<string>();
+    existing.add(f.file);
+    ruleToFiles.set(f.ruleId, existing);
+  }
+  const hotspots = [...ruleToFiles.entries()]
+    .filter(([, files]) => files.size >= 2)
+    .sort((a, b) => b[1].size - a[1].size)
+    .slice(0, 10);
+
+  if (hotspots.length > 0) {
+    stream.markdown(`#### 🔥 Cross-File Pattern Hotspots\n\n`);
+    stream.markdown(`These rules fire across multiple files — consider a systemic fix:\n\n`);
+    stream.markdown(`| Rule | Files Affected | Files |\n|---|---|---|\n`);
+    for (const [ruleId, files] of hotspots) {
+      const fileList = [...files]
+        .slice(0, 5)
+        .map((p) => `\`${p}\``)
+        .join(", ");
+      const more = files.size > 5 ? ` +${files.size - 5} more` : "";
+      stream.markdown(`| \`${ruleId}\` | ${files.size} | ${fileList}${more} |\n`);
+    }
+    stream.markdown("\n");
+  }
+
   // ── Footer ──
   return { metadata: { showReEvaluate: true, isWorkspace: true } };
 }
@@ -562,7 +638,7 @@ async function handleDeepReview(
 
   try {
     const verdict = evaluateWithTribunal(code, language);
-    findings = verdict.evaluations.flatMap((e) => e.findings);
+    findings = verdict.findings;
 
     if (token.isCancellationRequested) return;
 
@@ -800,6 +876,99 @@ async function handleDeepReview(
   return { metadata: { showReEvaluate: true, reviewCommand: "deepreview" } };
 }
 
+// ─── /benchmark Handler ──────────────────────────────────────────────────────
+
+async function handleBenchmark(
+  request: vscode.ChatRequest,
+  stream: vscode.ChatResponseStream,
+  token: vscode.CancellationToken,
+): Promise<vscode.ChatResult | void> {
+  stream.progress("Initializing LLM benchmark…");
+
+  if (!_extensionContext) {
+    stream.markdown("**Error:** Extension context not initialized.");
+    return;
+  }
+
+  const storageUri = _extensionContext.globalStorageUri;
+
+  // Use an independent cancellation token so the benchmark survives
+  // when the user closes the chat panel or dismisses the response.
+  // The chat token (from request) would cancel on panel close.
+  const benchmarkCts = new vscode.CancellationTokenSource();
+  // If the user explicitly cancels the chat request, propagate to benchmark
+  token.onCancellationRequested(() => benchmarkCts.cancel());
+
+  try {
+    // Use the model the user selected in the Copilot Chat model picker (request.model),
+    // falling back to selectChatModels() if that fails (e.g. "auto" pseudo-model).
+    let chatModel: vscode.LanguageModelChat | undefined;
+    if (request.model) {
+      try {
+        // Verify the model can actually send requests
+        await request.model.countTokens("test");
+        chatModel = request.model;
+      } catch {
+        // request.model is a pseudo-model; fall through to selectChatModels
+      }
+    }
+    if (!chatModel) {
+      try {
+        const models = await vscode.lm.selectChatModels();
+        const preferred = models.filter((m) => m.vendor === "copilot");
+        chatModel = preferred[0] ?? models[0];
+      } catch {
+        // will fall back inside runner
+      }
+    }
+
+    const result = await runLlmBenchmark(
+      benchmarkCts.token,
+      (p) => {
+        // Only report progress if chat stream is still active
+        try {
+          stream.progress(`[${p.completed}/${p.total}] ${p.message}`);
+        } catch {
+          /* stream closed */
+        }
+      },
+      storageUri,
+      chatModel,
+    );
+
+    if (benchmarkCts.token.isCancellationRequested) {
+      stream.markdown("### ⚠️ Benchmark Cancelled\n\nPartial results have been saved.\n");
+      return;
+    }
+
+    // Stream the executive summary
+    stream.markdown("### ✅ LLM Benchmark Complete\n\n");
+
+    if (result.snapshot) {
+      const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+      stream.markdown(
+        `**F1:** ${pct(result.snapshot.f1Score)} · **Precision:** ${pct(result.snapshot.precision)} · ` +
+          `**Recall:** ${pct(result.snapshot.recall)} · **Detection Rate:** ${pct(result.snapshot.detectionRate)}\n\n`,
+      );
+    }
+
+    stream.markdown(
+      "📄 Results saved to extension storage.\n\n" +
+        "Use **Save to Workspace** to copy results to `benchmarks/` for committing.\n",
+    );
+
+    // Offer buttons
+    stream.button({
+      command: "judges.saveBenchmarkToWorkspace",
+      title: "$(folder) Save to Workspace",
+      arguments: [],
+    });
+  } catch (error) {
+    if (error instanceof vscode.CancellationError) return;
+    stream.markdown(`### ❌ Benchmark Failed\n\n` + `${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
 // ─── /fix Handler ────────────────────────────────────────────────────────────
 
 async function handleFix(
@@ -871,7 +1040,9 @@ function handleHelp(stream: vscode.ChatResponseStream): vscode.ChatResult | void
       `| \`@judges /deepreview\` | Same as \`/review\` (Layer 1 + Layer 2 deep review) |\n` +
       `| \`@judges /shallowreview\` | Pattern analysis only (Layer 1 — no AI deep review) |\n` +
       `| \`@judges /security\` | Security-focused pattern review only |\n` +
+      `| \`@judges /aireview\` | AI-generated code review — optimized for Copilot/ChatGPT/Cursor output |\n` +
       `| \`@judges /fix\` | Auto-fix findings that have patches (not all findings are auto-fixable) |\n` +
+      `| \`@judges /benchmark\` | Run LLM benchmark — evaluates all judges against test cases |\n` +
       `| \`@judges /help\` | Show this help |\n\n` +
       `### Verdict Bands\n\n` +
       `| Verdict | Score | Meaning |\n` +
@@ -888,6 +1059,7 @@ function handleHelp(stream: vscode.ChatResponseStream): vscode.ChatResult | void
       `- **\`judges.preset\`** — try \`"security-only"\` or \`"lenient"\` for lighter reviews.\n\n` +
       `### Examples\n\n` +
       `- *"@judges review this file for performance issues"*\n` +
+      `- *"@judges review this AI-generated code"*\n` +
       `- *"@judges review the entire codebase"*\n` +
       `- *"@judges check security across the project"*\n` +
       `- *"@judges shallow review this file"*\n` +

@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeEthicsBias } from "../evaluators/ethics-bias.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const ethicsBiasJudge: JudgeDefinition = {
   id: "ethics-bias",
@@ -32,9 +34,19 @@ RULES FOR YOUR EVALUATION:
 - Evaluate proportionally: not all code involves AI/ML — score based on relevance.
 - Score from 0-100 where 100 means fully ethical and bias-aware.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag ethics issues in code that performs ML/AI inference, scoring, pricing decisions, user classification, or automated decision-making.
+- Do NOT flag general application code, CRUD operations, utility functions, or infrastructure code for ethics issues.
+- Standard business logic (price calculations, access control, feature flags) is not inherently discriminatory unless it uses protected attributes.
+- Code that processes user data for legitimate business purposes with proper consent is not an ethics violation.
+- Authentication and authorization patterns are security concerns, not ethics concerns — defer to the SEC/AUTH judges.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code has ethical risks or bias and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is ethical. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeEthicsBias,
 };
+
+defaultRegistry.register(ethicsBiasJudge);

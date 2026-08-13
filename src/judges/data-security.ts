@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeDataSecurity } from "../evaluators/data-security.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const dataSecurityJudge: JudgeDefinition = {
   id: "data-security",
@@ -27,9 +29,26 @@ RULES FOR YOUR EVALUATION:
 - Reference standards where applicable (OWASP, NIST 800-53, GDPR Article numbers).
 - Score from 0-100 where 100 means fully compliant with no findings.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Sensitive data (PII, credentials, tokens) is not logged, returned in error responses, or stored in plaintext.
+- Cryptographic operations use standard libraries with recommended algorithms (AES-256-GCM, SHA-256+, bcrypt/scrypt).
+- Database credentials and API keys are loaded from environment variables or secrets managers.
+- Data at rest and in transit uses encryption (TLS, encrypted storage).
+If the code meets these criteria, data security is properly implemented. Do NOT flag theoretical data handling improvements.
+
+FALSE POSITIVE AVOIDANCE:
+- Do NOT flag code that uses established encryption libraries (crypto, sodium, bouncy castle) with standard configurations.
+- Data flowing through authenticated APIs with proper access controls is not a data security issue.
+- Configuration files referencing environment variables for database credentials are following 12-factor app practices.
+- Do NOT flag data handling in CI/CD configurations, infrastructure code, or non-application files.
+- Missing data classification or DLP features are organizational processes, not code-level data security issues.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code leaks or mishandles data and actively hunt for exposures. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean data is secure. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeDataSecurity,
 };
+
+defaultRegistry.register(dataSecurityJudge);

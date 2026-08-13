@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeCompliance } from "../evaluators/compliance.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const complianceJudge: JudgeDefinition = {
   id: "compliance",
@@ -30,6 +32,13 @@ RULES FOR YOUR EVALUATION:
 - Recommend both code changes and process changes where applicable.
 - Score from 0-100 where 100 means fully compliant.
 
+CLEAN CODE RECOGNITION (if ALL of the following are true, report ZERO findings):
+- Audit logging is present for administrative and data-modifying operations.
+- User consent management is implemented where personal data is collected.
+- Data retention policies are documented or implemented in code.
+- Access controls are present for sensitive data and operations.
+If the code demonstrates compliance awareness, do NOT flag it for missing specific certification requirements (HIPAA, PCI-DSS, SOC 2) that are organizational rather than code-level concerns.
+
 FALSE POSITIVE AVOIDANCE:
 - **"age" in cache/TTL contexts**: The word "age" in cache_age, max_age, ttl_age, stale_age refers to data freshness timing, NOT user age or minor-age verification. Only flag COMP-001 for age-related compliance when the code processes date-of-birth, minor status, or parental consent — not cache expiration.
 
@@ -37,5 +46,8 @@ ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the code has compliance gaps and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean the code is compliant. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeCompliance,
 };
+
+defaultRegistry.register(complianceJudge);

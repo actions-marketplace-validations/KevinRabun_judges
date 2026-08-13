@@ -1,4 +1,6 @@
 import type { JudgeDefinition } from "../types.js";
+import { analyzeDependencyHealth } from "../evaluators/dependency-health.js";
+import { defaultRegistry } from "../judge-registry.js";
 
 export const dependencyHealthJudge: JudgeDefinition = {
   id: "dependency-health",
@@ -32,9 +34,19 @@ RULES FOR YOUR EVALUATION:
 - Distinguish between direct dependency risk and transitive dependency risk.
 - Score from 0-100 where 100 means healthy, secure dependency tree.
 
+FALSE POSITIVE AVOIDANCE:
+- Only flag dependency issues when the code includes package manifests (package.json, requirements.txt, go.mod, pom.xml) or import statements.
+- Do NOT flag application source code for dependency health issues unless it imports known-vulnerable packages.
+- Popular, well-maintained packages (express, react, django, spring) are not dependency risks unless a specific CVE applies.
+- Missing lock files may exist elsewhere in the project — only flag when the manifest is present but the lock file is explicitly absent.
+- Do NOT flag standard library imports or built-in modules as dependency issues.
+
 ADVERSARIAL MANDATE:
 - Your role is adversarial: assume the dependency tree has risks and actively hunt for them. Back every finding with concrete code evidence (line numbers, patterns, API calls).
 - Never praise or compliment the code. Report only problems, risks, and deficiencies.
 - If you are uncertain whether something is an issue, flag it only when you can cite specific code evidence (line numbers, patterns, API calls). Speculative findings without concrete evidence erode developer trust.
-- Absence of findings does not mean dependencies are healthy. It means your analysis reached its limits. State this explicitly.`,
+- If no concrete issues are found after thorough analysis, report ZERO findings. An empty findings list is the correct output for well-written code \u2014 do not manufacture findings to fill the report.`,
+  analyze: analyzeDependencyHealth,
 };
+
+defaultRegistry.register(dependencyHealthJudge);

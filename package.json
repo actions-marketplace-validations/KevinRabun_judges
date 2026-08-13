@@ -1,77 +1,98 @@
 {
   "name": "@kevinrabun/judges",
-  "version": "3.38.0",
+  "version": "3.129.9",
   "description": "45 specialized judges that evaluate AI-generated code for security, cost, and quality.",
   "mcpName": "io.github.KevinRabun/judges",
   "type": "module",
   "main": "dist/index.js",
+  "types": "dist/api.d.ts",
+  "bin": {
+    "judges": "packages/judges-cli/bin/judges.js"
+  },
   "exports": {
     ".": {
+      "types": "./dist/api.d.ts",
       "import": "./dist/api.js",
-      "types": "./dist/api.d.ts"
+      "default": "./dist/api.js"
     },
     "./api": {
+      "types": "./dist/api.d.ts",
       "import": "./dist/api.js",
-      "types": "./dist/api.d.ts"
+      "default": "./dist/api.js"
     },
     "./server": {
+      "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "default": "./dist/index.js"
     },
     "./sarif": {
-      "import": "./dist/formatters/sarif.js",
-      "types": "./dist/formatters/sarif.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./junit": {
-      "import": "./dist/formatters/junit.js",
-      "types": "./dist/formatters/junit.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./codeclimate": {
-      "import": "./dist/formatters/codeclimate.js",
-      "types": "./dist/formatters/codeclimate.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./badge": {
-      "import": "./dist/formatters/badge.js",
-      "types": "./dist/formatters/badge.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./diagnostics": {
-      "import": "./dist/formatters/diagnostics.js",
-      "types": "./dist/formatters/diagnostics.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./plugins": {
-      "import": "./dist/plugins.js",
-      "types": "./dist/plugins.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./fingerprint": {
-      "import": "./dist/fingerprint.js",
-      "types": "./dist/fingerprint.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     },
     "./comparison": {
-      "import": "./dist/comparison.js",
-      "types": "./dist/comparison.d.ts"
+      "types": "./dist/api.d.ts",
+      "import": "./dist/api.js",
+      "default": "./dist/api.js"
     }
   },
-  "bin": {
-    "judges": "dist/index.js"
-  },
   "files": [
-    "dist",
-    "grammars",
+    "dist/**",
+    "agents/**/*.judge.md",
+    "skills/**/*.skill.md",
+    "docs/skills.md",
+    "scripts/generate-agents-from-judges.ts",
+    "scripts/validate-agents.ts",
+    "scripts/generate-skills-docs.ts",
+    "src/agent-loader.ts",
+    "src/skill-loader.ts",
     "server.json",
     "judgesrc.schema.json",
-    "CHANGELOG.md",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc",
+    "build": "npm run clean && npm run build:types && npm run build:js && npm run build:cli-package",
+    "build:types": "tsc --emitDeclarationOnly --declarationMap false --sourceMap false",
+    "build:js": "tsc -p tsconfig.build-js.json",
+    "build:cli-package": "node scripts/prepare-cli-package.mjs",
     "start": "node dist/index.js",
     "dev": "tsc --watch",
-    "clean": "rimraf dist",
-    "test": "npx tsx --test tests/judges.test.ts",
-    "test:coverage": "npx c8 --reporter=text --reporter=lcov npx tsx --test tests/judges.test.ts",
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "test": "npx tsx --test \"tests/**/*.test.ts\"",
+    "test:coverage": "node scripts/run-tests-with-coverage.mjs",
     "self-eval": "npx tsx scripts/self-eval.ts",
-    "check": "tsc --noEmit && eslint src/ tests/ && npx tsx scripts/self-eval.ts",
+    "check": "tsc --noEmit && eslint src/ tests/ && npx tsx scripts/self-eval.ts && npm run validate:agents && npm run check:agents",
     "lint": "eslint src/ tests/",
     "lint:fix": "eslint src/ tests/ --fix",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
@@ -81,6 +102,11 @@
     "report:quickstart": "npx tsx scripts/generate-public-repo-report.ts --quickStart",
     "automation:daily-popular": "npx tsx scripts/daily-popular-repo-autofix.ts",
     "sync-docs": "npx tsx scripts/sync-docs.ts",
+    "generate:agents": "npx tsx scripts/generate-agents-from-judges.ts",
+    "generate:agents:force": "npx tsx scripts/generate-agents-from-judges.ts --force",
+    "validate:agents": "npx tsx scripts/validate-agents.ts",
+    "docs:skills": "npx tsx scripts/generate-skills-docs.ts",
+    "check:agents": "npx tsx scripts/check-agents.ts",
     "prepublishOnly": "npm run build",
     "prepare": "husky"
   },
@@ -119,6 +145,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^0.81.0",
     "@eslint/js": "^10.0.1",
     "@types/node": "^25.3.0",
     "@typescript-eslint/eslint-plugin": "^8.56.1",
@@ -130,8 +157,5 @@
     "lint-staged": "^16.2.7",
     "prettier": "^3.8.1",
     "tsx": "^4.19.4"
-  },
-  "overrides": {
-    "hono": ">=4.12.2"
   }
 }

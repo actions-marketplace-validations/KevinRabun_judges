@@ -2,7 +2,7 @@
   "name": "judges-panel",
   "displayName": "Judges Panel",
   "description": "45 judges evaluate AI-generated code for security, cost, and quality — inline diagnostics, quick-fixes, and auto-configured MCP server for Copilot deep review.",
-  "version": "3.38.0",
+  "version": "3.129.9",
   "publisher": "kevinrabun",
   "license": "MIT",
   "icon": "icon.png",
@@ -101,6 +101,22 @@
         "icon": "$(wrench)"
       },
       {
+        "command": "judges.fixAndReEvaluate",
+        "title": "Judges: Fix & Re-Evaluate (Agentic Loop)",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "judges.skills.quickPick",
+        "title": "Judges: Run Skill (Quick Pick)",
+        "category": "Judges",
+        "icon": "$(lightbulb)"
+      },
+      {
+        "command": "judges.fixAll",
+        "title": "Judges: Accept All Safe Fixes",
+        "icon": "$(check-all)"
+      },
+      {
         "command": "judges.clearDiagnostics",
         "title": "Judges: Clear Diagnostics"
       },
@@ -131,6 +147,31 @@
         "command": "judges.deepReview",
         "title": "Judges: Deep Review (Layer 1 + Layer 2)",
         "icon": "$(rocket)"
+      },
+      {
+        "command": "judges.runLlmBenchmark",
+        "title": "Judges: Run LLM Benchmark",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "judges.stopLlmBenchmark",
+        "title": "Judges: Stop LLM Benchmark",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "judges.runExternalBenchmark",
+        "title": "Judges: Run External Benchmark",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "judges.stopExternalBenchmark",
+        "title": "Judges: Stop External Benchmark",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "judges.scoreMartianBenchmark",
+        "title": "Judges: Score Martian Benchmark (Semantic Judge)",
+        "icon": "$(law)"
       },
       {
         "command": "judges.sortBySeverity",
@@ -171,6 +212,21 @@
         "command": "judges.filterMedium",
         "title": "Filter: Medium+",
         "icon": "$(info)"
+      },
+      {
+        "command": "judges.feedbackTp",
+        "title": "Judges: Mark as True Positive",
+        "icon": "$(thumbsup)"
+      },
+      {
+        "command": "judges.feedbackFp",
+        "title": "Judges: Mark as False Positive",
+        "icon": "$(thumbsdown)"
+      },
+      {
+        "command": "judges.feedbackWontfix",
+        "title": "Judges: Mark as Won't Fix",
+        "icon": "$(circle-slash)"
       }
     ],
     "menus": {
@@ -269,7 +325,15 @@
         "judges.preset": {
           "type": "string",
           "default": "",
-          "enum": ["", "strict", "lenient", "security-only", "startup", "compliance", "performance"],
+          "enum": [
+            "",
+            "strict",
+            "lenient",
+            "security-only",
+            "startup",
+            "compliance",
+            "performance"
+          ],
           "enumDescriptions": [
             "All judges, default severity threshold",
             "All judges, show all severities",
@@ -316,14 +380,85 @@
         "judges.exclude": {
           "type": "array",
           "default": [],
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Glob patterns to exclude files from workspace evaluation (e.g., '**/test/**', '*.spec.ts')."
         },
         "judges.include": {
           "type": "array",
           "default": [],
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Glob patterns to include only matching files in workspace evaluation."
+        },
+        "judges.llmBenchmark.enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable LLM benchmark runner (disabled by default to protect extension host memory). Env override: JUDGES_LLM_BENCHMARK_ENABLED=true"
+        },
+        "judges.llmBenchmark.sampleSize": {
+          "type": "number",
+          "default": 32,
+          "minimum": 1,
+          "description": "Number of stratified benchmark cases to run for LLM benchmark. Set env JUDGES_LLM_BENCHMARK_SAMPLE_SIZE to override at runtime."
+        },
+        "judges.llmBenchmark.maxOutputTokens": {
+          "type": "number",
+          "default": 16384,
+          "minimum": 128,
+          "maximum": 16384,
+          "description": "Maximum output tokens per LLM call. Tribunal mode convenes ~45 judges — 16384 prevents response truncation. Env override: JUDGES_LLM_BENCHMARK_MAX_OUTPUT_TOKENS."
+        },
+        "judges.llmBenchmark.concurrency": {
+          "type": "number",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 2,
+          "description": "Parallel LLM requests. 1 strongly recommended to avoid stream leaks. Env override: JUDGES_LLM_BENCHMARK_CONCURRENCY."
+        },
+        "judges.llmBenchmark.interRequestDelayMs": {
+          "type": "number",
+          "default": 500,
+          "minimum": 0,
+          "description": "Delay between sequential LLM requests to avoid throttling. Env override: JUDGES_LLM_BENCHMARK_INTER_DELAY_MS."
+        },
+        "judges.llmBenchmark.maxRetries": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "Retries for empty/error responses. Env override: JUDGES_LLM_BENCHMARK_MAX_RETRIES."
+        },
+        "judges.llmBenchmark.retryBaseDelayMs": {
+          "type": "number",
+          "default": 2000,
+          "minimum": 0,
+          "description": "Base delay for exponential backoff (ms). Env override: JUDGES_LLM_BENCHMARK_RETRY_BASE_MS."
+        },
+        "judges.llmBenchmark.maxConsecutiveEmpty": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "Abort if this many consecutive LLM calls return empty. Env override: JUDGES_LLM_BENCHMARK_MAX_EMPTY."
+        },
+        "judges.llmBenchmark.responseSnapshotChars": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 128,
+          "description": "Truncate stored raw LLM responses in the snapshot to this many characters. Full responses are preserved separately in llm-responses-latest.json. Env override: JUDGES_LLM_BENCHMARK_RESPONSE_SNAPSHOT_CHARS."
+        },
+        "judges.llmBenchmark.maxHeapMb": {
+          "type": "number",
+          "default": 1024,
+          "minimum": 256,
+          "description": "Soft heap guard (MB). Benchmark aborts if heapUsed exceeds this. Env override: JUDGES_LLM_BENCHMARK_MAX_HEAP_MB."
+        },
+        "judges.llmBenchmark.logMemoryEvery": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "description": "Log memory stats every N LLM calls. Env override: JUDGES_LLM_BENCHMARK_LOG_MEMORY_EVERY."
         },
         "judges.maxFiles": {
           "type": "number",
@@ -372,8 +507,16 @@
             "description": "Security-focused pattern review of the current file"
           },
           {
+            "name": "aireview",
+            "description": "Review AI-generated code (Copilot, ChatGPT, Cursor) — focuses on hallucination detection, security, and correctness"
+          },
+          {
             "name": "fix",
             "description": "Auto-fix all fixable findings in the current file"
+          },
+          {
+            "name": "benchmark",
+            "description": "Run LLM benchmark — evaluate all judges against test cases using the current model"
           },
           {
             "name": "help",
@@ -465,9 +608,12 @@
     "@types/vscode": "^1.109.0",
     "@vscode/vsce": "^3.3.2",
     "esbuild": "^0.25.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.6.3"
   },
   "dependencies": {
-    "@kevinrabun/judges": "^3.11.2"
+    "@kevinrabun/judges": "*"
+  },
+  "overrides": {
+    "yauzl": "^3.2.1"
   }
 }
